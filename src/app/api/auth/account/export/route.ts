@@ -10,12 +10,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Authentication required to export data." }, { status: 401 });
     }
 
-    const data = getUserExportData(session.id);
+    const data = await getUserExportData(session.id);
     if (!data) {
       return NextResponse.json({ error: "User record not found." }, { status: 404 });
     }
 
-    logAuditEvent(
+    await logAuditEvent(
       req,
       { email: session.email, role: session.role },
       "DATA_EXPORTED",

@@ -53,8 +53,12 @@ export default function Navbar() {
     { href: "/", label: "Showroom" },
     { href: "/cars", label: "Cars Collection", icon: Car },
     { href: "/bikes", label: "Bikes Collection", icon: Bike },
-    { href: "/#reception", label: "VIP Concierge" },
+    { href: "/test-drive", label: "Book Test Drive" },
   ];
+
+  const handleOpenConcierge = () => {
+    window.dispatchEvent(new CustomEvent("veylora:open-chat"));
+  };
 
   return (
     <header className="sticky top-0 z-40 w-full glass-nav transition-all duration-300">
@@ -92,54 +96,66 @@ export default function Navbar() {
               </Link>
             );
           })}
+          <button
+            type="button"
+            onClick={handleOpenConcierge}
+            className="text-xs tracking-widest uppercase px-3 py-1.5 rounded-full border border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#080809] font-bold transition-colors cursor-pointer"
+          >
+            AI Concierge
+          </button>
         </nav>
 
-        {/* User Auth Buttons / Status */}
-        <div className="hidden md:flex items-center gap-4">
-          {loading ? (
-            <div className="w-24 h-9 rounded bg-surface-raised animate-pulse" />
-          ) : user ? (
-            <div className="flex items-center gap-3">
+        {/* User Auth Buttons / Status - Always Visible on All Screens */}
+        <div className="flex items-center gap-3 sm:gap-4">
+          {user ? (
+            <div className="flex items-center gap-2 sm:gap-3">
               {user.role === "admin" ? (
                 <Link
                   href="/dashboard/admin"
-                  className="px-3.5 py-1.5 rounded text-xs font-semibold tracking-wider uppercase border border-gold-500/50 text-gold-300 bg-gold-500/10 hover:bg-gold-500/20 flex items-center gap-1.5 transition-all"
+                  className="px-3 py-1.5 rounded text-xs font-semibold tracking-wider uppercase border border-gold-500/50 text-gold-300 bg-gold-500/10 hover:bg-gold-500/20 flex items-center gap-1.5 transition-all"
                 >
                   <Shield className="w-3.5 h-3.5 text-gold-400" />
-                  Admin Portal
+                  <span>Admin Portal</span>
                 </Link>
               ) : (
                 <Link
                   href="/dashboard/user"
-                  className="px-3.5 py-1.5 rounded text-xs font-semibold tracking-wider uppercase border border-gold-500/40 text-gold-300 bg-surface-raised hover:border-gold-400 flex items-center gap-1.5 transition-all"
+                  className="px-3 py-1.5 rounded text-xs font-semibold tracking-wider uppercase border border-gold-500/40 text-gold-300 bg-surface-raised hover:border-gold-400 flex items-center gap-1.5 transition-all"
                 >
                   <User className="w-3.5 h-3.5 text-gold-400" />
-                  Meri Test Drive
+                  <span>Meri Test Drive</span>
                 </Link>
               )}
 
               <button
                 onClick={handleLogout}
                 title="Secure Sign Out"
-                className="p-2 rounded text-neutral-400 hover:text-gold-300 hover:bg-surface-raised transition-colors"
+                className="p-2 rounded text-neutral-400 hover:text-gold-300 hover:bg-surface-raised transition-colors cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <Link
-                href="/login"
-                className="text-xs uppercase tracking-widest text-neutral-300 hover:text-gold-300 font-medium px-3 py-1.5 transition-colors"
+                href="/login?role=admin"
+                className="text-xs uppercase tracking-widest text-[#D4AF37] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/60 px-3 py-1.5 rounded font-semibold flex items-center gap-1.5 transition-colors"
               >
-                Sign In
+                <Shield className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>Admin Portal</span>
+              </Link>
+              <Link
+                href="/login?role=user"
+                className="text-xs uppercase tracking-widest text-neutral-200 hover:text-gold-300 border border-neutral-700 px-3 py-1.5 rounded font-medium transition-colors"
+              >
+                Client Login
               </Link>
               <Link
                 href="/signup"
-                className="btn-gold text-xs uppercase tracking-widest px-4 py-2 rounded font-semibold flex items-center gap-1.5"
+                className="btn-gold text-xs uppercase tracking-widest px-3.5 py-2 rounded font-semibold flex items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5 text-black" />
-                Join Sanctuary
+                <span>Sign Up</span>
               </Link>
             </div>
           )}

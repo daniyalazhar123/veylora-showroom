@@ -141,11 +141,11 @@ export default function VehicleViewer360({
           </div>
         </div>
 
-        {/* 3D Rotatable Vehicle Container */}
+        {/* 3D Rotatable Vehicle Container (Full 360-degree visibility on front & back angles) */}
         <div
           className="relative z-10 w-[90%] sm:w-[82%] max-w-2xl transition-transform duration-75"
           style={{
-            transform: `perspective(1000px) rotateY(${angle}deg)`,
+            transform: `perspective(1200px) rotateY(${angle}deg)`,
             transformStyle: "preserve-3d",
           }}
         >
@@ -155,22 +155,19 @@ export default function VehicleViewer360({
             style={{
               filter:
                 selectedColor.name.includes("Black")
-                  ? "brightness(0.85) contrast(1.15)"
+                  ? "brightness(0.92) contrast(1.12)"
                   : selectedColor.name.includes("Red")
-                  ? "sepia(0.2) saturate(1.4) hue-rotate(-15deg)"
+                  ? "sepia(0.18) saturate(1.35) hue-rotate(-12deg)"
                   : selectedColor.name.includes("Blue")
-                  ? "hue-rotate(180deg) saturate(1.2)"
+                  ? "hue-rotate(180deg) saturate(1.15)"
                   : "none",
             }}
           >
-            <Image
+            <img
               src={imgSrc}
               alt={`${vehicle.name} 360 Studio View`}
-              width={1200}
-              height={800}
               onError={() => setImgSrc(defaultFallback)}
-              className="w-full h-auto max-h-[380px] object-contain drop-shadow-[0_25px_35px_rgba(0,0,0,0.95)] pointer-events-none rounded-xl"
-              priority
+              className="w-full h-[320px] sm:h-[380px] object-cover drop-shadow-[0_25px_35px_rgba(0,0,0,0.95)] pointer-events-none rounded-xl border border-[#D4AF37]/30"
             />
           </div>
         </div>

@@ -1,18 +1,14 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useState, useEffect } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { getVehicleById, formatPrice } from "@/lib/vehicles";
+import { getVehicleById, formatPrice, Vehicle } from "@/lib/vehicles";
 import VehicleViewer360 from "@/components/VehicleViewer360";
 import TestDriveModal from "@/components/TestDriveModal";
 import {
   Calendar,
-  Shield,
   Gauge,
-  Zap,
   CheckCircle,
-  ArrowLeft,
   Sparkles,
   Award,
   ChevronRight,
@@ -24,14 +20,52 @@ export default function VehicleDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const vehicle = getVehicleById(id);
+  const initialVehicle = getVehicleById(id) || null;
+  const [vehicle, setVehicle] = useState<Vehicle | null>(initialVehicle);
+  const [loading, setLoading] = useState(!initialVehicle);
+  const [selectedColor, setSelectedColor] = useState(
+    initialVehicle?.colors?.[0] || { name: "Obsidian Black", hex: "#080809" }
+  );
+  const [isTestDriveOpen, setIsTestDriveOpen] = useState(false);
 
-  if (!vehicle) {
-    notFound();
+  useEffect(() => {
+    fetch("/api/vehicles", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.vehicles)) {
+          const found = data.vehicles.find(
+            (v: Vehicle) => v.id.toLowerCase() === id.toLowerCase()
+          );
+          if (found) {
+            setVehicle(found);
+            if (found.colors?.[0]) {
+              setSelectedColor(found.colors[0]);
+            }
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="w-full min-h-screen flex items-center justify-center bg-[#080809] text-gold-400 font-mono text-sm">
+        Loading VEYLORA Sanctuary Telemetry...
+      </div>
+    );
   }
 
-  const [selectedColor, setSelectedColor] = useState(vehicle.colors[0]);
-  const [isTestDriveOpen, setIsTestDriveOpen] = useState(false);
+  if (!vehicle) {
+    return (
+      <div className="w-full min-h-screen flex flex-col items-center justify-center bg-[#080809] text-white space-y-4">
+        <h1 className="font-display text-3xl font-bold">Vehicle Not Found</h1>
+        <Link href="/cars" className="btn-gold px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-widest">
+          Return to Showroom
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-h-screen py-12 bg-[#080809] relative">

@@ -12,7 +12,7 @@ export async function GET() {
       );
     }
 
-    const logs = getAuditLogs(100);
+    const logs = await getAuditLogs(100);
     return NextResponse.json({ logs, count: logs.length });
   } catch (error) {
     console.error("Audit log query error:", error);

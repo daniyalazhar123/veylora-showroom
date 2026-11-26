@@ -1,7 +1,7 @@
-import fs from "fs";
-import path from "path";
+import { neon } from "@neondatabase/serverless";
 import bcrypt from "bcryptjs";
 import { UserRole } from "./auth";
+import { VEHICLES, Vehicle } from "./vehicles";
 
 export interface UserRecord {
   id: string;
@@ -14,7 +14,7 @@ export interface UserRecord {
   createdAt: string;
 }
 
-export type BookingStatus = "PENDING" | "APPROVED" | "REJECTED" | "COMPLETED" | "CANCELLED";
+export type BookingStatus = "PENDING" | "APPROVED" | "REJECTED" | "COMPLETED" | "CANCELLED" | "CONFIRMED";
 
 export interface BookingRecord {
   id: string;
@@ -40,232 +40,230 @@ export interface AuditLogRecord {
   timestamp: string;
   actorEmail: string;
   actorRole: string;
-  action: "LOGIN" | "LOGOUT" | "SIGNUP" | "BOOKING_CREATED" | "BOOKING_APPROVED" | "BOOKING_REJECTED" | "BOOKING_CANCELLED" | "RATE_LIMIT_BLOCKED" | "SECURITY_DENIED" | "ACCOUNT_DELETED" | "DATA_EXPORTED";
+  action:
+    | "LOGIN"
+    | "LOGOUT"
+    | "SIGNUP"
+    | "BOOKING_CREATED"
+    | "BOOKING_APPROVED"
+    | "BOOKING_REJECTED"
+    | "BOOKING_CANCELLED"
+    | "RATE_LIMIT_BLOCKED"
+    | "SECURITY_DENIED"
+    | "ACCOUNT_DELETED"
+    | "DATA_EXPORTED";
   details: string;
   ipAddress: string;
   userAgent?: string;
   status: "SUCCESS" | "FAILURE" | "WARNING";
 }
 
-interface DatabaseSchema {
-  users: UserRecord[];
-  bookings: BookingRecord[];
-  auditLogs: AuditLogRecord[];
-}
+let schemaInitialized = false;
 
-const DB_FILE_PATH = path.join(process.cwd(), "data", "veylora-db.json");
-
-// Generate initial bcrypt hashes (salt rounds 10 for quick seed)
-const ADMIN_PASSWORD_HASH = bcrypt.hashSync("Admin@123", 10);
-const USER_PASSWORD_HASH = bcrypt.hashSync("User@123", 10);
-
-const INITIAL_DB: DatabaseSchema = {
-  users: [
-    {
-      id: "usr_admin_001",
-      name: "Alexander Vance",
-      email: "admin@veylora.com",
-      passwordHash: ADMIN_PASSWORD_HASH,
-      role: "admin",
-      phone: "+92 300 1112233",
-      createdAt: new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString(),
-    },
-    {
-      id: "usr_client_002",
-      name: "Tariq Mansoor",
-      email: "user@veylora.com",
-      passwordHash: USER_PASSWORD_HASH,
-      role: "user",
-      phone: "+92 321 4455667",
-      createdAt: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString(),
-    },
-  ],
-  bookings: [
-    {
-      id: "bkg_001",
-      userId: "usr_client_002",
-      userEmail: "user@veylora.com",
-      userName: "Tariq Mansoor",
-      userPhone: "+92 321 4455667",
-      vehicleId: "civic-rs",
-      vehicleName: "Honda Civic RS Turbo",
-      preferredDate: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString().split("T")[0],
-      preferredTime: "02:00 PM",
-      driverLicenseNumber: "DL-PK-98214A",
-      specialRequests: "Please prepare the Ignite Red trim with sport paddle demonstration.",
-      status: "APPROVED",
-      adminNotes: "VIP Concierge test drive confirmed. Assigned to Sophia Laurent.",
-      createdAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString(),
-      updatedAt: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString(),
-      approvedBy: "admin@veylora.com",
-    },
-    {
-      id: "bkg_002",
-      userId: "usr_client_002",
-      userEmail: "user@veylora.com",
-      userName: "Tariq Mansoor",
-      userPhone: "+92 321 4455667",
-      vehicleId: "honda-cg125",
-      vehicleName: "Honda CG 125 Special Edition",
-      preferredDate: new Date(Date.now() + 5 * 24 * 3600 * 1000).toISOString().split("T")[0],
-      preferredTime: "10:00 AM",
-      driverLicenseNumber: "DL-PK-98214A",
-      specialRequests: "Requesting Golden Edition 5-Speed test ride.",
-      status: "PENDING",
-      adminNotes: "Awaiting bay inspection clearance.",
-      createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-      updatedAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-    },
-    {
-      id: "bkg_003",
-      userId: "usr_external_003",
-      userEmail: "hamza.sheikh@executive.pk",
-      userName: "Hamza Sheikh",
-      userPhone: "+92 333 5558899",
-      vehicleId: "escalade-v",
-      vehicleName: "Cadillac Escalade-V",
-      preferredDate: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString().split("T")[0],
-      preferredTime: "04:00 PM",
-      driverLicenseNumber: "DL-ISB-44120",
-      specialRequests: "Chauffeured pickup requested from Serena Hotel.",
-      status: "PENDING",
-      adminNotes: "Executive high-value enquiry.",
-      createdAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
-      updatedAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
-    },
-    {
-      id: "bkg_004",
-      userId: "usr_external_004",
-      userEmail: "zainab.malik@speedcraft.pk",
-      userName: "Zainab Malik",
-      userPhone: "+92 301 9988776",
-      vehicleId: "ducati-panigale-v4s",
-      vehicleName: "Ducati Panigale V4 S",
-      preferredDate: new Date(Date.now() + 4 * 24 * 3600 * 1000).toISOString().split("T")[0],
-      preferredTime: "12:00 PM",
-      driverLicenseNumber: "DL-LHR-77610",
-      specialRequests: "Track riding suit will be brought for safety verification.",
-      status: "APPROVED",
-      adminNotes: "Track gear and safety briefing scheduled.",
-      createdAt: new Date(Date.now() - 18 * 3600 * 1000).toISOString(),
-      updatedAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-      approvedBy: "admin@veylora.com",
-    },
-  ],
-  auditLogs: [
-    {
-      id: "log_init_001",
-      timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-      actorEmail: "admin@veylora.com",
-      actorRole: "admin",
-      action: "LOGIN",
-      details: "Admin session initialized securely via HTTPS __Host-veylora_token",
-      ipAddress: "127.0.0.1",
-      status: "SUCCESS",
-    },
-    {
-      id: "log_init_002",
-      timestamp: new Date(Date.now() - 20 * 3600 * 1000).toISOString(),
-      actorEmail: "user@veylora.com",
-      actorRole: "user",
-      action: "BOOKING_CREATED",
-      details: "Test drive booking requested for Honda Civic RS Turbo (FE1-VTEC-RS)",
-      ipAddress: "127.0.0.1",
-      status: "SUCCESS",
-    },
-    {
-      id: "log_init_003",
-      timestamp: new Date(Date.now() - 15 * 3600 * 1000).toISOString(),
-      actorEmail: "admin@veylora.com",
-      actorRole: "admin",
-      action: "BOOKING_APPROVED",
-      details: "Booking bkg_001 approved by Executive Director Alexander Vance",
-      ipAddress: "127.0.0.1",
-      status: "SUCCESS",
-    },
-  ],
-};
-
-function readDb(): DatabaseSchema {
-  try {
-    if (!fs.existsSync(DB_FILE_PATH)) {
-      const dir = path.dirname(DB_FILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      fs.writeFileSync(DB_FILE_PATH, JSON.stringify(INITIAL_DB, null, 2), "utf8");
-      return INITIAL_DB;
-    }
-    const raw = fs.readFileSync(DB_FILE_PATH, "utf8");
-    return JSON.parse(raw) as DatabaseSchema;
-  } catch (err) {
-    console.error("Error reading database file, using fallback cache:", err);
-    return INITIAL_DB;
+function getSql() {
+  const dbUrl = process.env.DATABASE_URL?.trim();
+  if (!dbUrl || dbUrl.startsWith("postgresql://user:password")) {
+    throw new Error(
+      "CRITICAL: DATABASE_URL is not configured. Neon Postgres is the single source of truth."
+    );
   }
+  return neon(dbUrl);
 }
 
-function writeDb(data: DatabaseSchema): void {
-  try {
-    const dir = path.dirname(DB_FILE_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), "utf8");
-  } catch (err) {
-    console.error("Error persisting database to disk:", err);
+export async function ensureNeonSchema(): Promise<void> {
+  if (schemaInitialized) return;
+  const sql = getSql();
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      phone TEXT,
+      date_of_birth TEXT,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS test_drive_bookings (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      full_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT NOT NULL,
+      car_name TEXT NOT NULL DEFAULT 'Rolls-Royce Ghost Black Badge',
+      car_price INT NOT NULL DEFAULT 462400,
+      booking_date TEXT NOT NULL,
+      time_slot TEXT NOT NULL,
+      location TEXT NOT NULL DEFAULT 'Beverly Hills Showroom',
+      has_license BOOLEAN NOT NULL DEFAULT TRUE,
+      booking_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'CONFIRMED',
+      user_id TEXT,
+      vehicle_id TEXT,
+      driver_license_number TEXT,
+      special_requests TEXT,
+      admin_notes TEXT,
+      approved_by TEXT,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      actor_email TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      details TEXT NOT NULL,
+      ip_address TEXT NOT NULL,
+      user_agent TEXT,
+      status TEXT NOT NULL DEFAULT 'SUCCESS'
+    );
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS vehicles_catalog (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      price_usd INT NOT NULL,
+      specs TEXT NOT NULL
+    );
+  `;
+
+  // Seed default Admin and VIP Client accounts only if users table is empty (Bcrypt Cost 12)
+  const existingUsers = await sql`SELECT COUNT(*)::int AS cnt FROM users;`;
+  if (existingUsers[0]?.cnt === 0) {
+    const adminHash = await bcrypt.hash("Admin@123", 12);
+    const userHash = await bcrypt.hash("User@123", 12);
+
+    await sql`
+      INSERT INTO users (id, name, email, password_hash, role, phone)
+      VALUES
+        ('usr_admin_001', 'Alexander Vance', 'admin@veylora.com', ${adminHash}, 'admin', '+1 (310) 849-2000'),
+        ('usr_client_002', 'Tariq Mansoor', 'user@veylora.com', ${userHash}, 'user', '+1 (310) 555-0144')
+      ON CONFLICT (email) DO NOTHING;
+    `;
   }
+
+  schemaInitialized = true;
 }
 
-// User Methods
-export function findUserByEmail(email: string): UserRecord | undefined {
-  const db = readDb();
-  return db.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-}
-
-export function findUserById(id: string): UserRecord | undefined {
-  const db = readDb();
-  return db.users.find((u) => u.id === id);
-}
-
-export function createUser(user: Omit<UserRecord, "id" | "createdAt">): UserRecord {
-  const db = readDb();
-  const newUser: UserRecord = {
-    ...user,
-    id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    createdAt: new Date().toISOString(),
+// Helper to map a Postgres row from test_drive_bookings into BookingRecord
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapRowToBooking(row: Record<string, any>): BookingRecord {
+  const normalizedStatus =
+    row.status === "CONFIRMED" ? "APPROVED" : (row.status as BookingStatus);
+  return {
+    id: row.booking_id || String(row.id),
+    userId: row.email,
+    userEmail: row.email,
+    userName: row.full_name,
+    userPhone: row.phone,
+    vehicleId: "rolls-royce-ghost",
+    vehicleName: row.car_name,
+    preferredDate: row.booking_date,
+    preferredTime: row.time_slot,
+    driverLicenseNumber: row.has_license ? "VERIFIED-US-DL" : "PENDING",
+    specialRequests: row.location || "",
+    status: normalizedStatus,
+    adminNotes: undefined,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+    updatedAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+    approvedBy: undefined,
   };
-  db.users.push(newUser);
-  writeDb(db);
-  return newUser;
 }
 
-/**
- * GDPR Art. 17 & DPDP: Delete user account and associated personal data
- */
-export function deleteUser(userId: string): boolean {
-  const db = readDb();
-  const userIndex = db.users.findIndex((u) => u.id === userId);
-  if (userIndex === -1) return false;
+// User Methods (Neon Postgres)
+export async function findUserByEmail(email: string): Promise<UserRecord | undefined> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT id, name, email, password_hash, role, phone, date_of_birth, created_at
+    FROM users
+    WHERE LOWER(email) = LOWER(${email})
+    LIMIT 1;
+  `;
+  if (!rows[0]) return undefined;
+  const r = rows[0];
+  return {
+    id: r.id,
+    name: r.name,
+    email: r.email,
+    passwordHash: r.password_hash,
+    role: r.role as UserRole,
+    phone: r.phone || undefined,
+    dateOfBirth: r.date_of_birth || undefined,
+    createdAt: new Date(r.created_at).toISOString(),
+  };
+}
 
-  // Remove user
-  db.users.splice(userIndex, 1);
+export async function findUserById(id: string): Promise<UserRecord | undefined> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT id, name, email, password_hash, role, phone, date_of_birth, created_at
+    FROM users
+    WHERE id = ${id}
+    LIMIT 1;
+  `;
+  if (!rows[0]) return undefined;
+  const r = rows[0];
+  return {
+    id: r.id,
+    name: r.name,
+    email: r.email,
+    passwordHash: r.password_hash,
+    role: r.role as UserRole,
+    phone: r.phone || undefined,
+    dateOfBirth: r.date_of_birth || undefined,
+    createdAt: new Date(r.created_at).toISOString(),
+  };
+}
 
-  // Anonymize or remove user bookings
-  db.bookings = db.bookings.filter((b) => b.userId !== userId);
+export async function createUser(
+  user: Omit<UserRecord, "id" | "createdAt">
+): Promise<UserRecord> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const id = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const rows = await sql`
+    INSERT INTO users (id, name, email, password_hash, role, phone, date_of_birth)
+    VALUES (${id}, ${user.name}, ${user.email}, ${user.passwordHash}, ${user.role}, ${user.phone || null}, ${user.dateOfBirth || null})
+    RETURNING id, name, email, password_hash, role, phone, date_of_birth, created_at;
+  `;
+  const r = rows[0];
+  return {
+    id: r.id,
+    name: r.name,
+    email: r.email,
+    passwordHash: r.password_hash,
+    role: r.role as UserRole,
+    phone: r.phone || undefined,
+    dateOfBirth: r.date_of_birth || undefined,
+    createdAt: new Date(r.created_at).toISOString(),
+  };
+}
 
-  writeDb(db);
+export async function deleteUser(userId: string): Promise<boolean> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const user = await findUserById(userId);
+  if (!user) return false;
+
+  await sql`DELETE FROM test_drive_bookings WHERE LOWER(email) = LOWER(${user.email});`;
+  await sql`DELETE FROM users WHERE id = ${userId};`;
   return true;
 }
 
-/**
- * GDPR Art. 15/20 & DPDP: Export all personal data for user portability
- */
-export function getUserExportData(userId: string) {
-  const db = readDb();
-  const user = db.users.find((u) => u.id === userId);
+export async function getUserExportData(userId: string) {
+  const user = await findUserById(userId);
   if (!user) return null;
-
-  const bookings = db.bookings.filter((b) => b.userId === userId);
+  const bookings = await getBookingsByUserId(userId, user.email);
 
   return {
     exportDate: new Date().toISOString(),
@@ -289,89 +287,342 @@ export function getUserExportData(userId: string) {
       status: b.status,
       createdAt: b.createdAt,
     })),
-    dataRightsNotice: "Under GDPR (EU) and DPDP (India/Global), this export reflects all active records held in VEYLORA sanctuary systems.",
+    dataRightsNotice:
+      "Under GDPR (EU) and DPDP (India/Global), this export reflects all active records held in VEYLORA Neon Postgres systems.",
   };
 }
 
-// Booking Methods
-export function getAllBookings(): BookingRecord[] {
-  const db = readDb();
-  return db.bookings.sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
+// Unified Booking Methods (Neon Postgres test_drive_bookings table)
+export async function getAllBookings(): Promise<BookingRecord[]> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT * FROM test_drive_bookings
+    ORDER BY created_at DESC;
+  `;
+  return rows.map(mapRowToBooking);
 }
 
-export function getBookingsByUserId(userId: string): BookingRecord[] {
-  const db = readDb();
-  return db.bookings
-    .filter((b) => b.userId === userId)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+export async function getBookingsByUserId(
+  userId: string,
+  userEmail?: string
+): Promise<BookingRecord[]> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const targetEmail = userEmail || userId;
+  const rows = await sql`
+    SELECT * FROM test_drive_bookings
+    WHERE LOWER(email) = LOWER(${targetEmail})
+    ORDER BY created_at DESC;
+  `;
+  return rows.map(mapRowToBooking);
 }
 
-export function getBookingById(id: string): BookingRecord | undefined {
-  const db = readDb();
-  return db.bookings.find((b) => b.id === id);
+export async function getBookingById(id: string): Promise<BookingRecord | undefined> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT * FROM test_drive_bookings
+    WHERE booking_id = ${id} OR id::text = ${id}
+    LIMIT 1;
+  `;
+  if (!rows[0]) return undefined;
+  return mapRowToBooking(rows[0]);
 }
 
-export function createBooking(
-  bookingData: Omit<BookingRecord, "id" | "createdAt" | "updatedAt" | "status">
-): BookingRecord {
-  const db = readDb();
-  const newBooking: BookingRecord = {
-    ...bookingData,
-    id: `bkg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    status: "PENDING",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  db.bookings.unshift(newBooking);
-  writeDb(db);
-  return newBooking;
+export async function createBooking(
+  bookingData: Omit<BookingRecord, "id" | "createdAt" | "updatedAt" | "status"> & {
+    status?: BookingStatus;
+    bookingId?: string;
+    location?: string;
+  }
+): Promise<BookingRecord> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const bookingId =
+    bookingData.bookingId ||
+    `VEYLORA-${Math.floor(1000 + Math.random() * 9000)}`;
+  const status = bookingData.status || "PENDING";
+  const location =
+    bookingData.location ||
+    bookingData.specialRequests ||
+    "Beverly Hills Showroom";
+
+  const rows = await sql`
+    INSERT INTO test_drive_bookings (
+      full_name, phone, email, car_name, car_price,
+      booking_date, time_slot, location, has_license,
+      booking_id, status
+    ) VALUES (
+      ${bookingData.userName},
+      ${bookingData.userPhone},
+      ${bookingData.userEmail},
+      ${bookingData.vehicleName},
+      462400,
+      ${bookingData.preferredDate},
+      ${bookingData.preferredTime},
+      ${location},
+      true,
+      ${bookingId},
+      ${status}
+    )
+    RETURNING *;
+  `;
+  return mapRowToBooking(rows[0]);
 }
 
-export function updateBookingStatus(
+export async function updateBookingStatus(
   id: string,
-  status: BookingStatus,
-  adminNotes?: string,
-  approvedBy?: string
-): BookingRecord | null {
-  const db = readDb();
-  const index = db.bookings.findIndex((b) => b.id === id);
-  if (index === -1) return null;
-
-  db.bookings[index].status = status;
-  db.bookings[index].updatedAt = new Date().toISOString();
-  if (adminNotes !== undefined) {
-    db.bookings[index].adminNotes = adminNotes;
-  }
-  if (approvedBy) {
-    db.bookings[index].approvedBy = approvedBy;
-  }
-
-  writeDb(db);
-  return db.bookings[index];
+  status: BookingStatus
+): Promise<BookingRecord | null> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const rows = await sql`
+    UPDATE test_drive_bookings
+    SET status = ${status}
+    WHERE booking_id = ${id} OR id::text = ${id}
+    RETURNING *;
+  `;
+  if (!rows[0]) return null;
+  return mapRowToBooking(rows[0]);
 }
 
-// Audit Log Methods
-export function recordAuditLog(log: Omit<AuditLogRecord, "id" | "timestamp">): AuditLogRecord {
-  const db = readDb();
-  const newLog: AuditLogRecord = {
-    ...log,
-    id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    timestamp: new Date().toISOString(),
+// Audit Log Methods (Neon Postgres audit_logs table)
+export async function recordAuditLog(
+  log: Omit<AuditLogRecord, "id" | "timestamp">
+): Promise<AuditLogRecord> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const id = `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const rows = await sql`
+    INSERT INTO audit_logs (
+      id, actor_email, actor_role, action, details, ip_address, user_agent, status
+    ) VALUES (
+      ${id}, ${log.actorEmail}, ${log.actorRole}, ${log.action},
+      ${log.details}, ${log.ipAddress}, ${log.userAgent || null}, ${log.status}
+    )
+    RETURNING *;
+  `;
+  const r = rows[0];
+  return {
+    id: r.id,
+    timestamp: new Date(r.timestamp).toISOString(),
+    actorEmail: r.actor_email,
+    actorRole: r.actor_role,
+    action: r.action as AuditLogRecord["action"],
+    details: r.details,
+    ipAddress: r.ip_address,
+    userAgent: r.user_agent || undefined,
+    status: r.status as AuditLogRecord["status"],
   };
-  db.auditLogs.unshift(newLog);
-  // Keep last 1,000 logs
-  if (db.auditLogs.length > 1000) {
-    db.auditLogs = db.auditLogs.slice(0, 1000);
-  }
-  writeDb(db);
-  return newLog;
 }
 
-export function getAuditLogs(limit: number = 50): AuditLogRecord[] {
-  const db = readDb();
-  return db.auditLogs
-    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, limit);
+export async function getAuditLogs(limit: number = 50): Promise<AuditLogRecord[]> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT * FROM audit_logs
+    ORDER BY timestamp DESC
+    LIMIT ${limit};
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    timestamp: new Date(r.timestamp).toISOString(),
+    actorEmail: r.actor_email,
+    actorRole: r.actor_role,
+    action: r.action as AuditLogRecord["action"],
+    details: r.details,
+    ipAddress: r.ip_address,
+    userAgent: r.user_agent || undefined,
+    status: r.status as AuditLogRecord["status"],
+  }));
+}
+
+// ============================================================================
+// Dynamic Vehicle Inventory Methods (Neon Postgres vehicles_catalog + Base Fleet)
+// Supports Admin Add Vehicle, Edit Price, and Delete Vehicle
+// ============================================================================
+
+export async function getCatalogVehicles(type?: "car" | "bike"): Promise<Vehicle[]> {
+  await ensureNeonSchema();
+  const sql = getSql();
+
+  const dbRows = await sql`
+    SELECT id, name, price_usd, specs
+    FROM vehicles_catalog
+    ORDER BY price_usd DESC;
+  `;
+
+  // Ensure all default VEHICLES exist in vehicles_catalog unless explicitly deleted (price_usd = -1)
+  const dbMap = new Map<string, { id: string; name: string; price_usd: number; specs: string }>();
+  for (const r of dbRows) {
+    dbMap.set(String(r.id), {
+      id: String(r.id),
+      name: String(r.name),
+      price_usd: Number(r.price_usd),
+      specs: String(r.specs),
+    });
+  }
+
+  for (const baseV of VEHICLES) {
+    if (!dbMap.has(baseV.id)) {
+      const summarySpecs = `${baseV.type.toUpperCase()} | ${baseV.specs.engine} · ${baseV.specs.horsepower} | ${baseV.image}`;
+      await sql`
+        INSERT INTO vehicles_catalog (id, name, price_usd, specs)
+        VALUES (${baseV.id}, ${baseV.name}, ${baseV.price}, ${summarySpecs})
+        ON CONFLICT (id) DO NOTHING;
+      `;
+      dbMap.set(baseV.id, {
+        id: baseV.id,
+        name: baseV.name,
+        price_usd: baseV.price,
+        specs: summarySpecs,
+      });
+    }
+  }
+
+  const results: Vehicle[] = [];
+  const baseById = new Map(VEHICLES.map((v) => [v.id, v]));
+
+  for (const [id, row] of dbMap.entries()) {
+    // Soft-deleted flag: price_usd <= 0 means deleted by Admin
+    if (row.price_usd <= 0) continue;
+
+    const base = baseById.get(id);
+    if (base) {
+      results.push({
+        ...base,
+        name: row.name || base.name,
+        price: row.price_usd,
+        emiMonthly: Math.round(row.price_usd / 60),
+      });
+    } else {
+      // Custom Admin-added vehicle stored in vehicles_catalog
+      const parts = row.specs.split("|").map((p) => p.trim());
+      const parsedType: "car" | "bike" =
+        parts[0]?.toLowerCase() === "bike" ? "bike" : "car";
+      const engineAndHp = parts[1] || row.specs || "Bespoke VEYLORA Commission";
+      const customImg =
+        parts[2] ||
+        (parsedType === "bike" ? "/images/bikes/ducati.jpg" : "/images/cars/rolls-royce.jpg");
+
+      const [enginePart, hpPart] = engineAndHp.split("·").map((s) => s.trim());
+
+      results.push({
+        id: row.id,
+        type: parsedType,
+        name: row.name,
+        modelCode: `VEY-${row.id.slice(0, 8).toUpperCase()}`,
+        tagline: "Bespoke Beverly Hills Sanctuary Commission",
+        price: row.price_usd,
+        emiMonthly: Math.round(row.price_usd / 60),
+        image: customImg,
+        featured: true,
+        colors: [
+          { name: "Obsidian Black", hex: "#080809" },
+          { name: "Sovereign Gold", hex: "#D4AF37" },
+          { name: "Arctic Pearl", hex: "#F5F5F7" },
+        ],
+        specs: {
+          engine: enginePart || "Twin-Turbo V8 / V12",
+          horsepower: hpPart || "600+ HP",
+          torque: "800 Nm",
+          acceleration: "3.4 sec (0-100 km/h)",
+          topSpeed: "310 km/h",
+          transmission: "8-Speed Dual-Clutch Automatic",
+          fuelType: "Premium 98 Octane",
+          driveTrain: "All-Wheel Drive",
+        },
+        description: `${row.name} — Custom commissioned vehicle added to the VEYLORA Beverly Hills fleet. Specifications: ${engineAndHp}.`,
+        highlightFeatures: [
+          "Bespoke Beverly Hills Showroom Specification",
+          "Full Carbon & Hand-Stitched Leather Cabin",
+          "Concierge White-Glove Delivery Available",
+        ],
+        receptionistRecommendation:
+          "Recommended by VEYLORA Executive Concierge.",
+        stock: 2,
+      });
+    }
+  }
+
+  if (type) {
+    return results.filter((v) => v.type === type);
+  }
+  return results;
+}
+
+export async function addCatalogVehicle(input: {
+  name: string;
+  type: "car" | "bike";
+  price: number;
+  engine: string;
+  horsepower: string;
+  image?: string;
+}): Promise<Vehicle> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  const slug = input.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+  const id = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
+  const defaultImg =
+    input.image?.trim() ||
+    (input.type === "bike" ? "/images/bikes/ducati.jpg" : "/images/cars/rolls-royce.jpg");
+  const packedSpecs = `${input.type.toUpperCase()} | ${input.engine} · ${input.horsepower} | ${defaultImg}`;
+
+  await sql`
+    INSERT INTO vehicles_catalog (id, name, price_usd, specs)
+    VALUES (${id}, ${input.name}, ${input.price}, ${packedSpecs})
+    ON CONFLICT (id) DO UPDATE
+    SET name = EXCLUDED.name,
+        price_usd = EXCLUDED.price_usd,
+        specs = EXCLUDED.specs;
+  `;
+
+  const all = await getCatalogVehicles();
+  return all.find((v) => v.id === id) || all[0];
+}
+
+export async function updateCatalogVehiclePrice(
+  id: string,
+  newPrice: number,
+  newName?: string
+): Promise<boolean> {
+  await ensureNeonSchema();
+  const sql = getSql();
+
+  const existing = await sql`SELECT id, name, specs FROM vehicles_catalog WHERE id = ${id} LIMIT 1;`;
+  if (existing.length > 0) {
+    await sql`
+      UPDATE vehicles_catalog
+      SET price_usd = ${newPrice},
+          name = COALESCE(${newName ?? null}, name)
+      WHERE id = ${id};
+    `;
+    return true;
+  }
+
+  const base = VEHICLES.find((v) => v.id === id);
+  if (!base) return false;
+  const summarySpecs = `${base.type.toUpperCase()} | ${base.specs.engine} · ${base.specs.horsepower} | ${base.image}`;
+  await sql`
+    INSERT INTO vehicles_catalog (id, name, price_usd, specs)
+    VALUES (${id}, ${newName || base.name}, ${newPrice}, ${summarySpecs});
+  `;
+  return true;
+}
+
+export async function deleteCatalogVehicle(id: string): Promise<boolean> {
+  await ensureNeonSchema();
+  const sql = getSql();
+  // Set price_usd = -1 so default vehicles stay deleted across restarts and custom vehicles are hidden
+  await sql`
+    INSERT INTO vehicles_catalog (id, name, price_usd, specs)
+    VALUES (${id}, 'DELETED', -1, 'DELETED')
+    ON CONFLICT (id) DO UPDATE
+    SET price_usd = -1;
+  `;
+  return true;
 }

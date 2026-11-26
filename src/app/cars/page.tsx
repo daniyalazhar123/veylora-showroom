@@ -16,14 +16,25 @@ export default function CarsPage() {
   useEffect(() => {
     setMounted(true);
     setCars(getVehiclesByType("car"));
+    fetch("/api/vehicles?type=car", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.vehicles) && data.vehicles.length > 0) {
+          setCars(data.vehicles);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const filteredCars = cars.filter((car) => {
     if (filterType === "all") return true;
+    const id = car.id.toLowerCase();
     if (filterType === "sedan")
-      return car.id.includes("civic") || car.id.includes("corolla") || car.id.includes("maybach");
-    if (filterType === "suv") return car.id.includes("escalade");
-    if (filterType === "coupe") return car.id.includes("porsche");
+      return id.includes("civic") || id.includes("corolla") || id.includes("maybach") || id.includes("ghost");
+    if (filterType === "suv")
+      return id.includes("escalade") || id.includes("urus") || id.includes("g63");
+    if (filterType === "coupe")
+      return id.includes("porsche") || id.includes("ferrari") || id.includes("bentley");
     return true;
   });
 

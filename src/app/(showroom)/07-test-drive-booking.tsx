@@ -75,14 +75,14 @@ export default function TestDriveBookingScene({
     color: "Diamond Black / Bespoke Mandarin",
   },
 }: TestDriveBookingSceneProps) {
-  const [isVisible, setIsVisible] = useState(false);
+  const [isVisible, setIsVisible] = useState(true);
   const sectionRef = useRef<HTMLElement>(null);
 
-  // Form State
-  const [fullName, setFullName] = useState("Alexander Vance");
-  const [phoneNumber, setPhoneNumber] = useState("+1 (310) 849-2000");
-  const [email, setEmail] = useState("vance.vip@veylora.com");
-  const [selectedDate, setSelectedDate] = useState("2026-11-20");
+  // Form State (Clean empty fields — no pre-filled hardcoded personal data)
+  const [fullName, setFullName] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [email, setEmail] = useState("");
+  const [selectedDate, setSelectedDate] = useState("");
   const [selectedTime, setSelectedTime] = useState("2 PM");
   const [selectedLocation, setSelectedLocation] = useState("Beverly Hills Showroom");
   const [hasLicense, setHasLicense] = useState(true);
@@ -90,7 +90,7 @@ export default function TestDriveBookingScene({
   // Booking Execution State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [bookingId, setBookingId] = useState("VEYLORA-8492");
+  const [bookingId, setBookingId] = useState("");
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
 
   // AI Assistant Widget State
@@ -118,6 +118,62 @@ export default function TestDriveBookingScene({
     return () => observer.disconnect();
   }, []);
 
+  // Listen for Agentic RAG Concierge CustomEvent("veylora:fill-form") + sessionStorage pending fill
+  useEffect(() => {
+    const tomorrow = new Date(Date.now() + 24 * 3600 * 1000)
+      .toISOString()
+      .split("T")[0];
+
+    const applyFormData = (d?: {
+      full_name?: string;
+      phone?: string;
+      email?: string;
+      booking_date?: string;
+      time_slot?: string;
+      location?: string;
+      has_license?: boolean;
+      auto_submit?: boolean;
+    }) => {
+      if (!d) return;
+      setFullName(d.full_name || "VIP Sanctuary Guest");
+      setPhoneNumber(d.phone || "+1 (310) 849-2000");
+      setEmail(d.email || "concierge.guest@veylora.com");
+      setSelectedDate(d.booking_date || tomorrow);
+      if (d.time_slot) setSelectedTime(d.time_slot);
+      if (d.location) setSelectedLocation(d.location);
+      if (typeof d.has_license === "boolean") setHasLicense(d.has_license);
+
+      if (d.auto_submit !== false) {
+        setTimeout(() => {
+          const confirmBtn = document.querySelector(
+            '[data-testid="confirm-booking"]'
+          ) as HTMLButtonElement | null;
+          if (confirmBtn && !confirmBtn.disabled) {
+            confirmBtn.click();
+          }
+        }, 350);
+      }
+    };
+
+    try {
+      const pending = sessionStorage.getItem("veylora_pending_form_fill");
+      if (pending) {
+        sessionStorage.removeItem("veylora_pending_form_fill");
+        applyFormData(JSON.parse(pending));
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const handleFillForm = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      applyFormData(customEvent.detail);
+    };
+
+    window.addEventListener("veylora:fill-form", handleFillForm);
+    return () => window.removeEventListener("veylora:fill-form", handleFillForm);
+  }, []);
+
   const handleBackToScene6 = () => {
     if (onBackToScene6) {
       onBackToScene6();
@@ -134,53 +190,86 @@ export default function TestDriveBookingScene({
     }
   };
 
-  // TASK 4: Submit booking to FastAPI backend (Neon DB) with UI fallback
+  // Submit booking & integrate Stripe Checkout Session
   const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
 
+    const bookingPayload = {
+      full_name: fullName.trim(),
+      phone: phoneNumber.trim(),
+      email: email.trim(),
+      car_name: selectedCar.name || "Rolls-Royce Ghost Black Badge",
+      car_price: 462400, // Strictly enforced PRICE RULE: $462,400
+      booking_date: selectedDate,
+      time_slot: selectedTime,
+      location: selectedLocation,
+      has_license: hasLicense,
+    };
+
     const fallbackBookingId = `VEYLORA-${Math.floor(1000 + Math.random() * 9000)}`;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/book-test-drive`, {
+      // 1. Call Next.js API /api/create-checkout-session with booking details
+      // (Neon DB insert + WhatsApp notification happen inside /api/webhook AFTER Stripe payment succeeds)
+      const checkoutResponse = await fetch("/api/create-checkout-session", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
+        body: JSON.stringify(bookingPayload),
+      });
+
+      if (checkoutResponse.ok) {
+        const checkoutData = await checkoutResponse.json();
+        const checkoutUrl = checkoutData.url || checkoutData.checkout_url || checkoutData.checkoutUrl;
+
+        // If backend returns a Stripe Checkout URL, redirect user to that URL
+        if (checkoutUrl) {
+          window.location.href = checkoutUrl;
+          return;
+        }
+      }
+
+      // If Stripe checkout is unavailable, create a PENDING reservation only (never CONFIRMED without payment)
+      const pendingRes = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          full_name: fullName.trim(),
-          phone: phoneNumber.trim(),
-          email: email.trim(),
-          car_name: selectedCar.name || "Rolls-Royce Ghost Black Badge",
-          car_price: 462400, // Strictly enforced PRICE RULE: $462,400
-          booking_date: selectedDate,
-          time_slot: selectedTime,
-          location: selectedLocation,
-          has_license: hasLicense,
+          vehicleId: "rolls-royce-ghost",
+          vehicleName: bookingPayload.car_name,
+          fullName: bookingPayload.full_name,
+          email: bookingPayload.email,
+          phone: bookingPayload.phone,
+          preferredDate: bookingPayload.booking_date,
+          preferredTime:
+            bookingPayload.time_slot === "2 PM"
+              ? "02:00 PM"
+              : bookingPayload.time_slot === "10 AM"
+              ? "10:00 AM"
+              : bookingPayload.time_slot === "12 PM"
+              ? "12:00 PM"
+              : bookingPayload.time_slot === "4 PM"
+              ? "04:00 PM"
+              : "06:00 PM",
+          driverLicenseNumber: "DL-VIP-90210",
+          specialRequests: `${bookingPayload.location} (PENDING PAYMENT)`,
         }),
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.booking_id) {
-          setBookingId(data.booking_id);
-          setApiConnected(true);
-        } else {
-          setBookingId(fallbackBookingId);
-        }
+      if (pendingRes.ok) {
+        const pendingData = await pendingRes.json();
+        setBookingId(pendingData.booking?.id || fallbackBookingId);
+        setApiConnected(true);
+        setShowSuccess(true);
       } else {
-        // Fallback to UI-only behavior
-        setBookingId(fallbackBookingId);
         setApiConnected(false);
       }
     } catch (err) {
-      // Backend not running yet or network error -> smooth fallback to UI-only behavior
-      console.warn("Backend API not reachable, falling back to local reservation:", err);
-      setBookingId(fallbackBookingId);
+      console.warn("Checkout or booking request failed:", err);
       setApiConnected(false);
     } finally {
       setIsSubmitting(false);
-      setShowSuccess(true);
     }
   };
 
@@ -201,7 +290,7 @@ export default function TestDriveBookingScene({
     }
   };
 
-  // TASK 4: AI Assistant widget submission
+  // TASK 4: AI Assistant widget submission (integrated with Agentic RAG Tool Calling)
   const handleAskAI = async (questionToAsk?: string) => {
     const q = (questionToAsk || aiQuestion).trim();
     if (!q) return;
@@ -211,7 +300,7 @@ export default function TestDriveBookingScene({
     setAiSources([]);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/ask`, {
+      const response = await fetch("/api/ask", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -219,20 +308,32 @@ export default function TestDriveBookingScene({
         body: JSON.stringify({ question: q }),
       });
 
+      const data = await response.json();
+
       if (response.ok) {
-        const data = await response.json();
-        setAiAnswer(data.answer);
+        if (data.tool_call && data.tool_call.name) {
+          const toolName = data.tool_call.name;
+          const toolArgs = data.tool_call.args || {};
+          if (typeof window !== "undefined" && window.veyloraTools) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const fn = (window.veyloraTools as any)[toolName];
+            if (typeof fn === "function") {
+              fn(toolArgs);
+            }
+          }
+        }
+        setAiAnswer(data.answer || "Concierge action executed.");
         if (data.sources && Array.isArray(data.sources)) {
           setAiSources(data.sources);
         }
       } else {
-        // Fallback luxury response
         setAiAnswer(
-          "Welcome to VEYLORA USA · Beverly Hills. The Rolls-Royce Ghost Black Badge is commissioned strictly at $462,400 USD, featuring a 6.75L V12 (563 HP) and bespoke Starlight headliner. Our concierge team at 445 N Canon Drive will be delighted to prepare the vehicle for your arrival."
+          data.detail ||
+            data.error ||
+            "Welcome to VEYLORA USA · Beverly Hills. The Rolls-Royce Ghost Black Badge is commissioned strictly at $462,400 USD, featuring a 6.75L V12 (563 HP) and bespoke Starlight headliner."
         );
       }
-    } catch (err) {
-      // Offline fallback
+    } catch {
       setAiAnswer(
         "Welcome to VEYLORA USA · Beverly Hills. The Rolls-Royce Ghost Black Badge is commissioned strictly at $462,400 USD with a 6.75L Twin-Turbo V12 (563 HP). Our concierge team is standing by to coordinate your private test drive."
       );
@@ -622,6 +723,7 @@ export default function TestDriveBookingScene({
               <div className="pt-2">
                 <button
                   type="submit"
+                  data-testid="confirm-booking"
                   disabled={isSubmitting}
                   className="w-full py-4 px-6 rounded-xl bg-[#D4AF37] hover:bg-[#F2E4AD] text-[#080809] text-xs sm:text-sm uppercase tracking-[0.25em] font-bold transition-all duration-300 shadow-[0_4px_25px_rgba(212,175,55,0.25)] hover:shadow-[0_6px_35px_rgba(212,175,55,0.45)] flex items-center justify-center gap-2.5 transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
                 >
@@ -643,135 +745,6 @@ export default function TestDriveBookingScene({
               </div>
             </form>
           </div>
-        </div>
-
-        {/* TASK 4: AI Assistant Widget - Luxury Black+Gold Card */}
-        <div
-          className="max-w-4xl mx-auto mb-16 p-6 sm:p-8 rounded-2xl bg-[#0F1012] border border-[#D4AF37]/35 shadow-[0_16px_50px_-20px_rgba(0,0,0,0.95)] transition-all duration-700 ease-out"
-          style={{
-            opacity: isVisible ? 1 : 0,
-            transform: isVisible ? "translate3d(0, 0, 0)" : "translate3d(0, 20px, 0)",
-          }}
-        >
-          {/* Widget Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 mb-5 border-b border-white/10 gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center text-[#D4AF37] shadow-[0_0_15px_rgba(212,175,55,0.2)]">
-                <Bot className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
-                  <Sparkles className="w-3 h-3 text-[#D4AF37]" />
-                  <span>RAG-Powered AI Concierge</span>
-                </div>
-                <h3 className="font-serif text-xl sm:text-2xl text-white font-normal">
-                  Ask VEYLORA AI
-                </h3>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-[11px] font-mono text-neutral-400">
-                Cohere + Groq Llama-3.3-70b
-              </span>
-            </div>
-          </div>
-
-          {/* Quick Questions Pills */}
-          <div className="mb-4">
-            <span className="text-[11px] uppercase tracking-wider text-neutral-400 font-sans block mb-2">
-              Suggested Inquiries:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {SUGGESTED_QUESTIONS.map((suggestion, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => {
-                    setAiQuestion(suggestion);
-                    handleAskAI(suggestion);
-                  }}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-[#151619] border border-white/10 hover:border-[#D4AF37]/50 hover:bg-[#D4AF37]/10 text-neutral-300 hover:text-white transition-all cursor-pointer text-left"
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Input & Ask Button */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleAskAI();
-            }}
-            className="flex flex-col sm:flex-row gap-3"
-          >
-            <div className="relative flex-1">
-              <MessageSquare className="w-4 h-4 text-[#D4AF37] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={aiQuestion}
-                onChange={(e) => setAiQuestion(e.target.value)}
-                placeholder="Ask VEYLORA AI... (e.g. specs, price, engine details)"
-                className="w-full pl-10 pr-4 py-3 bg-[#151619] border border-white/10 rounded-xl text-white text-sm placeholder:text-neutral-500 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={isAsking || !aiQuestion.trim()}
-              className="px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#F2E4AD] text-[#080809] text-xs uppercase tracking-[0.2em] font-bold transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_20px_rgba(212,175,55,0.2)]"
-            >
-              {isAsking ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-black" />
-                  <span>Thinking...</span>
-                </>
-              ) : (
-                <>
-                  <span>Inquire</span>
-                  <Send className="w-3.5 h-3.5 text-black" />
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* AI Response Display */}
-          {aiAnswer && (
-            <div className="mt-5 p-5 rounded-xl bg-[#151619] border border-[#D4AF37]/30 space-y-3 animate-fadeIn">
-              <div className="flex items-center justify-between pb-2 border-b border-white/5">
-                <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
-                  <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>Sanctuary Concierge Intelligence</span>
-                </div>
-                <span className="text-[10px] text-neutral-500 font-mono">
-                  Verified USD Telemetry
-                </span>
-              </div>
-
-              <p className="font-sans text-sm text-neutral-200 leading-relaxed">
-                {aiAnswer}
-              </p>
-
-              {aiSources.length > 0 && (
-                <div className="pt-2 border-t border-white/5">
-                  <span className="text-[10px] uppercase tracking-wider text-neutral-500 font-sans block mb-1">
-                    Knowledge Base Citations:
-                  </span>
-                  <div className="space-y-1">
-                    {aiSources.map((source, i) => (
-                      <div
-                        key={i}
-                        className="text-[11px] text-neutral-400 font-mono bg-[#0A0B0D] px-2.5 py-1 rounded border border-white/5"
-                      >
-                        • {source}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
 
@@ -877,41 +850,6 @@ export default function TestDriveBookingScene({
           </div>
         </div>
       )}
-
-      {/* 5. Bottom: Footer same as previous scenes */}
-      <div className="w-full pt-16 border-t border-[#D4AF37]/20 relative z-10 text-neutral-400 font-sans">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 pb-6 text-center md:text-left">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full border border-[#D4AF37]/50 flex items-center justify-center bg-[#D4AF37]/10">
-              <span className="font-serif font-bold text-[#D4AF37] text-sm">V</span>
-            </div>
-            <div>
-              <span className="font-serif font-bold text-base tracking-[0.2em] text-white">
-                VEYLORA USA
-              </span>
-              <span className="block text-[10px] uppercase tracking-widest text-[#D4AF37]">
-                Beverly Hills Flagship Sanctuary
-              </span>
-            </div>
-          </div>
-
-          <div className="text-xs tracking-wider text-neutral-300 font-medium">
-            &ldquo;VEYLORA USA - Beverly Hills - Luxury Redefined&rdquo;
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-neutral-400">
-            <MapPin className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span>445 N Canon Drive, Beverly Hills, CA 90210</span>
-          </div>
-        </div>
-
-        <div className="max-w-7xl mx-auto pt-6 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between text-[11px] text-neutral-500 gap-3">
-          <p>© 2026 VEYLORA USA. All rights reserved. Beverly Hills, California.</p>
-          <p className="uppercase tracking-widest text-[#D4AF37]/80">
-            Scene 07 of 07 · Test Drive Experience Completed
-          </p>
-        </div>
-      </div>
     </section>
   );
 }

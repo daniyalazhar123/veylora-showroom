@@ -38,10 +38,10 @@ export async function POST(req: NextRequest) {
 
     const { name, email, phone, dateOfBirth, password } = parsed.data;
 
-    // 2. Prevent Duplicate Accounts
-    const existing = findUserByEmail(email);
+    // 2. Prevent Duplicate Accounts in Neon Postgres
+    const existing = await findUserByEmail(email);
     if (existing) {
-      logAuditEvent(
+      await logAuditEvent(
         req,
         { email, role: "guest" },
         "SIGNUP",
@@ -57,8 +57,8 @@ export async function POST(req: NextRequest) {
     // 3. Hash Password with Bcrypt (Salt Rounds: 12)
     const passwordHash = await hashPassword(password);
 
-    // 4. Create User Record in Database
-    const newUser = createUser({
+    // 4. Create User Record in Neon Postgres Database
+    const newUser = await createUser({
       name,
       email,
       phone,
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     });
 
     // 6. Record Audit Log
-    logAuditEvent(
+    await logAuditEvent(
       req,
       { email: newUser.email, role: newUser.role },
       "SIGNUP",

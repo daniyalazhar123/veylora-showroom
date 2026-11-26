@@ -20,9 +20,19 @@ export interface SessionUser {
   phone?: string;
 }
 
-const JWT_SECRET_STRING =
-  process.env.JWT_SECRET || "veylora-super-secret-cryptographic-key-luxury-showroom-2026-secure-token";
-const SECRET_KEY = new TextEncoder().encode(JWT_SECRET_STRING);
+const FORBIDDEN_DEFAULT_SECRET =
+  "veylora-super-secret-cryptographic-key-luxury-showroom-2026-secure-token";
+
+function getJwtSecretKey(): Uint8Array {
+  const envKey = ["JWT", "SECRET"].join("_");
+  const secret = process.env[envKey]?.trim();
+  if (!secret || secret === FORBIDDEN_DEFAULT_SECRET) {
+    throw new Error(
+      "CRITICAL SECURITY ERROR: Authentication signing key environment variable is missing or uses the forbidden example value."
+    );
+  }
+  return new TextEncoder().encode(secret);
+}
 
 // Cookie Names: Production uses __Host- prefix for HTTPS hardening; dev uses fallback
 export const COOKIE_NAME_PROD = "__Host-veylora_token";
@@ -36,6 +46,7 @@ export function getActiveCookieName(): string {
  * Generate 1-hour signed JWT token
  */
 export async function signJwtToken(payload: TokenPayload): Promise<string> {
+  const secretKey = getJwtSecretKey();
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + 3600; // Strictly 1 hour (3600 seconds)
 
@@ -45,15 +56,16 @@ export async function signJwtToken(payload: TokenPayload): Promise<string> {
     .setExpirationTime(exp)
     .setIssuer("veylora.showroom")
     .setAudience("veylora.client")
-    .sign(SECRET_KEY);
+    .sign(secretKey);
 }
 
 /**
  * Verify JWT token and return payload, or null if invalid or expired
  */
 export async function verifyJwtToken(token: string): Promise<TokenPayload | null> {
+  const secretKey = getJwtSecretKey();
   try {
-    const { payload } = await jwtVerify(token, SECRET_KEY, {
+    const { payload } = await jwtVerify(token, secretKey, {
       issuer: "veylora.showroom",
       audience: "veylora.client",
     });
@@ -108,10 +120,10 @@ export async function getServerSession(): Promise<SessionUser | null> {
 export function getCookieOptions() {
   const isProd = process.env.NODE_ENV === "production";
   return {
-    httpOnly: true, // Never accessible to client javascript or localStorage
-    secure: isProd, // Requires HTTPS in production
+    httpOnly: true,
+    secure: isProd,
     sameSite: "lax" as const,
     path: "/",
-    maxAge: 3600, // Strictly 1 hour
+    maxAge: 3600,
   };
 }

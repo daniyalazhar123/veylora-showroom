@@ -33,8 +33,8 @@ export default function CookieConsentBanner() {
   if (!showBanner) return null;
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-50 p-4 sm:p-6 bg-gradient-to-t from-black via-[#0A0B0E] to-transparent pointer-events-none">
-      <div className="max-w-5xl mx-auto p-5 sm:p-6 rounded-2xl bg-[#0F1014] border border-[#D4AF37]/50 shadow-[0_0_40px_rgba(0,0,0,0.95)] pointer-events-auto backdrop-blur-xl">
+    <div className="fixed bottom-4 left-4 right-4 sm:right-64 z-40 pointer-events-none">
+      <div className="max-w-3xl p-4 sm:p-5 rounded-2xl bg-[#0F1014] border border-[#D4AF37]/50 shadow-[0_0_40px_rgba(0,0,0,0.95)] pointer-events-auto backdrop-blur-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           {/* Information */}
           <div className="space-y-2">

@@ -71,14 +71,11 @@ export default function VehicleCard({
 
         {/* Vehicle Image Frame (Strictly Height 320px, object-cover, hover zoom 1.05x) */}
         <div className="relative w-full h-[320px] my-auto flex items-center justify-center overflow-hidden rounded-xl bg-[#050608] border border-[#D4AF37]/20 shadow-inner group-hover:border-[#D4AF37]/50 transition-colors">
-          <Image
+          <img
             src={imgSrc}
             alt={vehicle.name}
-            width={1200}
-            height={800}
             onError={() => setImgSrc(defaultFallback)}
             className="w-full h-[320px] object-cover rounded-xl transition-transform duration-700 ease-out group-hover:scale-105"
-            priority
           />
         </div>
 

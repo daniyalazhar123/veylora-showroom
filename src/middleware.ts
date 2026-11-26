@@ -5,9 +5,13 @@ import { verifyJwtToken, COOKIE_NAME_PROD, COOKIE_NAME_DEV } from "./lib/auth";
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // 1. CSRF Origin Check on State-Changing API Mutations
+  // 1. CSRF Origin Check on State-Changing API Mutations (skip Stripe webhook signature endpoint)
   const method = req.method.toUpperCase();
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && pathname.startsWith("/api/")) {
+  if (
+    ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
+    pathname.startsWith("/api/") &&
+    !pathname.startsWith("/api/webhook")
+  ) {
     const origin = req.headers.get("origin");
     const host = req.headers.get("host");
 
@@ -27,13 +31,37 @@ export async function middleware(req: NextRequest) {
 
   // 2. Token Extraction
   const token =
-    req.cookies.get(COOKIE_NAME_PROD)?.value || req.cookies.get(COOKIE_NAME_DEV)?.value;
+    req.cookies.get(COOKIE_NAME_PROD)?.value ||
+    req.cookies.get(COOKIE_NAME_DEV)?.value ||
+    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
 
   const payload = token ? await verifyJwtToken(token) : null;
 
-  // 3. Route Protection: /dashboard/user and /dashboard/admin
+  // 3. Private API Route Protection: /api/crm/* MUST have Admin JWT verification
+  if (pathname.startsWith("/api/crm")) {
+    if (!payload) {
+      return new NextResponse(
+        JSON.stringify({ error: "Unauthorized: Valid JWT token required for /api/crm/*" }),
+        {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
+    if (payload.role !== "admin") {
+      return new NextResponse(
+        JSON.stringify({ error: "Forbidden: Admin privileges required for /api/crm/*" }),
+        {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
+  }
+
+  // 4. Route Protection: /dashboard/user, /dashboard/admin, and /admin/*
   const isUserDashboard = pathname.startsWith("/dashboard/user");
-  const isAdminDashboard = pathname.startsWith("/dashboard/admin");
+  const isAdminDashboard = pathname.startsWith("/dashboard/admin") || pathname.startsWith("/admin");
   const isAuthPage = pathname === "/login" || pathname === "/signup";
 
   // If user is already authenticated and visits /login or /signup, redirect to dashboard
@@ -64,7 +92,9 @@ export async function middleware(req: NextRequest) {
   res.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
   res.headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none';"
+    process.env.NODE_ENV === "production"
+      ? "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; media-src 'self' blob:; connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 https: ws: wss:; frame-ancestors 'none';"
+      : "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; media-src 'self' blob:; connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 https: ws: wss:; frame-ancestors 'none';"
   );
 
   return res;
@@ -73,6 +103,7 @@ export async function middleware(req: NextRequest) {
 export const config = {
   matcher: [
     "/dashboard/:path*",
+    "/admin/:path*",
     "/login",
     "/signup",
     "/api/:path*",

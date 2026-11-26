@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookingRecord, AuditLogRecord } from "@/lib/db";
+import { Vehicle, formatPrice } from "@/lib/vehicles";
 import {
   ShieldCheck,
   Calendar,
@@ -11,20 +12,23 @@ import {
   User,
   CheckCircle,
   XCircle,
-  AlertTriangle,
   RefreshCw,
   LogOut,
-  FileText,
   Activity,
   Phone,
   Mail,
   Shield,
   Search,
+  Car,
+  Plus,
+  Trash2,
+  DollarSign,
 } from "lucide-react";
 
 export default function AdminDashboardPage() {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [currentUser, setCurrentUser] = useState<{
     id: string;
     name: string;
@@ -33,10 +37,23 @@ export default function AdminDashboardPage() {
   } | null>(null);
 
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"bookings" | "audit">("bookings");
+  const [activeTab, setActiveTab] = useState<"bookings" | "fleet" | "audit">("bookings");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [actionProcessingId, setActionProcessingId] = useState<string | null>(null);
+
+  // Add Vehicle Form State
+  const [newVehicleName, setNewVehicleName] = useState("");
+  const [newVehicleType, setNewVehicleType] = useState<"car" | "bike">("car");
+  const [newVehiclePrice, setNewVehiclePrice] = useState("");
+  const [newVehicleEngine, setNewVehicleEngine] = useState("");
+  const [newVehicleHp, setNewVehicleHp] = useState("");
+  const [newVehicleImage, setNewVehicleImage] = useState("");
+  const [addingVehicle, setAddingVehicle] = useState(false);
+
+  // Edit Price State (vehicleId -> price input string)
+  const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
+  const [fleetBusyId, setFleetBusyId] = useState<string | null>(null);
 
   const router = useRouter();
 
@@ -64,6 +81,18 @@ export default function AdminDashboardPage() {
       const logsData = await logsRes.json();
       if (logsData.logs) {
         setLogs(logsData.logs);
+      }
+
+      // 4. Live Showroom Vehicles Fleet
+      const vehRes = await fetch("/api/vehicles", { cache: "no-store" });
+      const vehData = await vehRes.json();
+      if (Array.isArray(vehData.vehicles)) {
+        setVehicles(vehData.vehicles);
+        const initialPrices: Record<string, string> = {};
+        for (const v of vehData.vehicles) {
+          initialPrices[v.id] = String(v.price);
+        }
+        setPriceEdits(initialPrices);
       }
     } catch (err) {
       console.error("Admin dashboard load failed:", err);
@@ -109,6 +138,87 @@ export default function AdminDashboardPage() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/");
     router.refresh();
+  };
+
+  const handleAddVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newVehicleName.trim() || !newVehiclePrice) return;
+    setAddingVehicle(true);
+    try {
+      const res = await fetch("/api/vehicles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newVehicleName.trim(),
+          type: newVehicleType,
+          price: Number(newVehiclePrice),
+          engine: newVehicleEngine.trim() || "Twin-Turbo V8",
+          horsepower: newVehicleHp.trim() || "650 HP",
+          image: newVehicleImage.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setNewVehicleName("");
+        setNewVehiclePrice("");
+        setNewVehicleEngine("");
+        setNewVehicleHp("");
+        setNewVehicleImage("");
+        await loadData();
+      } else {
+        alert(data.error || "Failed to add vehicle.");
+      }
+    } catch {
+      alert("Network error adding vehicle.");
+    } finally {
+      setAddingVehicle(false);
+    }
+  };
+
+  const handleUpdatePrice = async (id: string) => {
+    const newPrice = Number(priceEdits[id]);
+    if (!newPrice || newPrice < 500) {
+      alert("Please enter a valid price ($500+).");
+      return;
+    }
+    setFleetBusyId(id);
+    try {
+      const res = await fetch("/api/vehicles", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, price: newPrice }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        await loadData();
+      } else {
+        alert(data.error || "Failed to update price.");
+      }
+    } catch {
+      alert("Network error updating price.");
+    } finally {
+      setFleetBusyId(null);
+    }
+  };
+
+  const handleDeleteVehicle = async (id: string, name: string) => {
+    if (!confirm(`Delete "${name}" from the VEYLORA showroom fleet?`)) return;
+    setFleetBusyId(id);
+    try {
+      const res = await fetch(`/api/vehicles?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        await loadData();
+      } else {
+        const data = await res.json();
+        alert(data.error || "Failed to delete vehicle.");
+      }
+    } catch {
+      alert("Network error deleting vehicle.");
+    } finally {
+      setFleetBusyId(null);
+    }
   };
 
   // Filter Bookings
@@ -208,11 +318,11 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* View Tabs: Bookings vs Audit Logs */}
-        <div className="flex items-center gap-4 border-b border-borderGold/30 mb-8">
+        {/* View Tabs: Bookings vs Fleet Manager vs Audit Logs */}
+        <div className="flex flex-wrap items-center gap-4 border-b border-borderGold/30 mb-8">
           <button
             onClick={() => setActiveTab("bookings")}
-            className={`pb-3 text-sm font-display uppercase tracking-wider flex items-center gap-2 border-b-2 transition-all ${
+            className={`pb-3 text-sm font-display uppercase tracking-wider flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
               activeTab === "bookings"
                 ? "border-gold-400 text-gold-300 font-bold"
                 : "border-transparent text-neutral-400 hover:text-neutral-200"
@@ -223,8 +333,20 @@ export default function AdminDashboardPage() {
           </button>
 
           <button
+            onClick={() => setActiveTab("fleet")}
+            className={`pb-3 text-sm font-display uppercase tracking-wider flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
+              activeTab === "fleet"
+                ? "border-gold-400 text-gold-300 font-bold"
+                : "border-transparent text-neutral-400 hover:text-neutral-200"
+            }`}
+          >
+            <Car className="w-4 h-4" />
+            <span>Manage Fleet &amp; Prices ({vehicles.length})</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab("audit")}
-            className={`pb-3 text-sm font-display uppercase tracking-wider flex items-center gap-2 border-b-2 transition-all ${
+            className={`pb-3 text-sm font-display uppercase tracking-wider flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
               activeTab === "audit"
                 ? "border-gold-400 text-gold-300 font-bold"
                 : "border-transparent text-neutral-400 hover:text-neutral-200"
@@ -414,7 +536,172 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 2: AUDIT LOG MONITOR (Prompt Requirement 8) */}
+        {/* TAB 2: MANAGE FLEET & PRICES (Admin Manual Add, Edit Price, Delete) */}
+        {activeTab === "fleet" && (
+          <div className="space-y-8">
+            {/* Add New Car / Bike Form */}
+            <div className="luxury-card rounded-2xl p-6 sm:p-8 border border-[#D4AF37]/50">
+              <div className="flex items-center gap-3 mb-5 pb-3 border-b border-[#D4AF37]/25">
+                <div className="w-9 h-9 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37] flex items-center justify-center">
+                  <Plus className="w-4 h-4 text-[#D4AF37]" />
+                </div>
+                <div>
+                  <h3 className="font-display text-xl font-bold text-white">
+                    Add New Vehicle to Showroom Fleet
+                  </h3>
+                  <p className="text-xs text-neutral-400">
+                    Manually add any luxury car or superbike directly into Neon Postgres. It appears immediately on /cars, /bikes, and in the AI Concierge.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleAddVehicle} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-neutral-300 mb-1">
+                    Vehicle Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Bugatti Tourbillon V16"
+                    value={newVehicleName}
+                    onChange={(e) => setNewVehicleName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#080809] border border-[#D4AF37]/30 text-white text-xs focus:outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-neutral-300 mb-1">
+                    Category *
+                  </label>
+                  <select
+                    value={newVehicleType}
+                    onChange={(e) => setNewVehicleType(e.target.value as "car" | "bike")}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#080809] border border-[#D4AF37]/30 text-white text-xs focus:outline-none focus:border-[#D4AF37]"
+                  >
+                    <option value="car">Luxury Car (/cars)</option>
+                    <option value="bike">Superbike / Motorcycle (/bikes)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-neutral-300 mb-1">
+                    Price in USD ($) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={500}
+                    placeholder="e.g. 462400"
+                    value={newVehiclePrice}
+                    onChange={(e) => setNewVehiclePrice(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#080809] border border-[#D4AF37]/30 text-white text-xs focus:outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-neutral-300 mb-1">
+                    Engine Spec
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 8.3L Naturally Aspirated V16"
+                    value={newVehicleEngine}
+                    onChange={(e) => setNewVehicleEngine(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#080809] border border-[#D4AF37]/30 text-white text-xs focus:outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-neutral-300 mb-1">
+                    Horsepower
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 1,800 HP"
+                    value={newVehicleHp}
+                    onChange={(e) => setNewVehicleHp(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#080809] border border-[#D4AF37]/30 text-white text-xs focus:outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    disabled={addingVehicle}
+                    className="w-full py-2.5 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#e5c247] text-[#080809] font-bold text-xs uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-4 h-4 text-[#080809]" />
+                    <span>{addingVehicle ? "Saving to Neon DB..." : "Add Vehicle to Showroom"}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* Existing Vehicles List — Edit Price or Delete */}
+            <div className="space-y-4">
+              {vehicles.map((v) => (
+                <div
+                  key={v.id}
+                  className="luxury-card rounded-xl p-5 border border-[#D4AF37]/30 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37]">
+                        {v.type.toUpperCase()}
+                      </span>
+                      <span className="text-xs font-mono text-neutral-400">ID: {v.id}</span>
+                    </div>
+                    <h4 className="font-display text-xl font-bold text-white">{v.name}</h4>
+                    <p className="text-xs text-neutral-400 font-mono">
+                      {v.specs?.engine} • {v.specs?.horsepower} • Current Price:{" "}
+                      <span className="text-[#D4AF37] font-bold">{formatPrice(v.price)}</span>
+                    </p>
+                  </div>
+
+                  {/* Manual Price Edit + Delete Controls */}
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-2">
+                      <div className="relative">
+                        <DollarSign className="w-3.5 h-3.5 text-[#D4AF37] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="number"
+                          min={500}
+                          value={priceEdits[v.id] ?? String(v.price)}
+                          onChange={(e) =>
+                            setPriceEdits((prev) => ({ ...prev, [v.id]: e.target.value }))
+                          }
+                          className="w-32 pl-7 pr-2.5 py-2 rounded-lg bg-[#080809] border border-[#D4AF37]/40 text-white text-xs font-mono focus:outline-none focus:border-[#D4AF37]"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={fleetBusyId === v.id}
+                        onClick={() => handleUpdatePrice(v.id)}
+                        className="px-3.5 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#e5c247] text-[#080809] text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                      >
+                        {fleetBusyId === v.id ? "Saving..." : "Update Price"}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={fleetBusyId === v.id}
+                      onClick={() => handleDeleteVehicle(v.id, v.name)}
+                      className="px-3.5 py-2 rounded-lg border border-red-500/40 text-red-400 hover:bg-red-500/10 text-xs font-mono uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: AUDIT LOG MONITOR (Prompt Requirement 8) */}
         {activeTab === "audit" && (
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-surface border border-borderGold/40 flex items-center justify-between">

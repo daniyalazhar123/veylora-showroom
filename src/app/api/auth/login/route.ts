@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   // 1. Rate Limiting: Max 5 attempts per minute
   const rateCheck = checkRateLimit(rateLimitKey, 5, 60000);
   if (!rateCheck.success) {
-    logAuditEvent(
+    await logAuditEvent(
       req,
       { email: "anonymous", role: "guest" },
       "RATE_LIMIT_BLOCKED",
@@ -49,10 +49,10 @@ export async function POST(req: NextRequest) {
 
     const { email, password } = parsed.data;
 
-    // 3. Find User
-    const user = findUserByEmail(email);
+    // 3. Find User in Neon Postgres
+    const user = await findUserByEmail(email);
     if (!user) {
-      logAuditEvent(
+      await logAuditEvent(
         req,
         { email, role: "guest" },
         "LOGIN",
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
     // 4. Verify Password
     const passwordValid = await comparePassword(password, user.passwordHash);
     if (!passwordValid) {
-      logAuditEvent(
+      await logAuditEvent(
         req,
         { email, role: user.role },
         "LOGIN",
@@ -93,8 +93,8 @@ export async function POST(req: NextRequest) {
     // 6. Reset Rate Limiter on Successful Auth
     resetRateLimit(rateLimitKey);
 
-    // 7. Record Audit Log in Database
-    logAuditEvent(
+    // 7. Record Audit Log in Neon Postgres Database
+    await logAuditEvent(
       req,
       { email: user.email, role: user.role },
       "LOGIN",

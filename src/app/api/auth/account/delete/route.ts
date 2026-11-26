@@ -18,12 +18,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const success = deleteUser(session.id);
+    const success = await deleteUser(session.id);
     if (!success) {
       return NextResponse.json({ error: "User account could not be found or was already deleted." }, { status: 404 });
     }
 
-    logAuditEvent(
+    await logAuditEvent(
       req,
       { email: session.email, role: session.role },
       "ACCOUNT_DELETED",

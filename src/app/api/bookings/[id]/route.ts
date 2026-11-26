@@ -28,7 +28,7 @@ export async function PATCH(
       );
     }
 
-    const existingBooking = getBookingById(id);
+    const existingBooking = await getBookingById(id);
     if (!existingBooking) {
       return NextResponse.json({ error: "Booking record not found" }, { status: 404 });
     }
@@ -38,8 +38,11 @@ export async function PATCH(
     // Role-based authorization:
     // If user: can only cancel their own booking (status: CANCELLED)
     if (session.role !== "admin") {
-      if (existingBooking.userId !== session.id) {
-        logAuditEvent(
+      if (
+        existingBooking.userId !== session.id &&
+        existingBooking.userEmail.toLowerCase() !== session.email.toLowerCase()
+      ) {
+        await logAuditEvent(
           req,
           { email: session.email, role: session.role },
           "SECURITY_DENIED",
@@ -59,8 +62,8 @@ export async function PATCH(
         );
       }
 
-      const updated = updateBookingStatus(id, "CANCELLED", "Cancelled by client request");
-      logAuditEvent(
+      const updated = await updateBookingStatus(id, "CANCELLED");
+      await logAuditEvent(
         req,
         { email: session.email, role: session.role },
         "BOOKING_CANCELLED",
@@ -76,12 +79,7 @@ export async function PATCH(
     }
 
     // Admin branch: can set APPROVED, REJECTED, COMPLETED, CANCELLED
-    const updated = updateBookingStatus(
-      id,
-      status,
-      adminNotes || existingBooking.adminNotes,
-      session.email
-    );
+    const updated = await updateBookingStatus(id, status);
 
     const actionType =
       status === "APPROVED"
@@ -90,7 +88,7 @@ export async function PATCH(
         ? "BOOKING_REJECTED"
         : "BOOKING_CANCELLED";
 
-    logAuditEvent(
+    await logAuditEvent(
       req,
       { email: session.email, role: session.role },
       actionType,

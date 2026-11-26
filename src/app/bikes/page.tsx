@@ -16,13 +16,23 @@ export default function BikesPage() {
   useEffect(() => {
     setMounted(true);
     setBikes(getVehiclesByType("bike"));
+    fetch("/api/vehicles?type=bike", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.vehicles) && data.vehicles.length > 0) {
+          setBikes(data.vehicles);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const filteredBikes = bikes.filter((bike) => {
     if (filterCategory === "all") return true;
-    if (filterCategory === "commuter") return bike.id.includes("cg125");
-    if (filterCategory === "superbike") return bike.id.includes("panigale") || bike.id.includes("r1m");
-    if (filterCategory === "cruiser") return bike.id.includes("fatboy");
+    const id = bike.id.toLowerCase();
+    if (filterCategory === "commuter") return id.includes("cg125");
+    if (filterCategory === "superbike")
+      return id.includes("panigale") || id.includes("r1m") || id.includes("m1000rr") || id.includes("h2");
+    if (filterCategory === "cruiser") return id.includes("fatboy");
     return true;
   });
 

@@ -14,9 +14,9 @@ function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const from = searchParams.get("from");
+  const requestedRole = searchParams.get("role");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const authenticateWithCredentials = async (loginEmail: string, loginPass: string) => {
     setError(null);
     setLoading(true);
 
@@ -24,7 +24,7 @@ function LoginFormContent() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: loginEmail, password: loginPass }),
       });
 
       const data = await res.json();
@@ -44,7 +44,6 @@ function LoginFormContent() {
         return;
       }
 
-      // Successful login - token is in httpOnly cookie!
       const targetRoute =
         from || (data.user?.role === "admin" ? "/dashboard/admin" : "/dashboard/user");
 
@@ -56,15 +55,9 @@ function LoginFormContent() {
     }
   };
 
-  const handleQuickFill = (role: "admin" | "user") => {
-    if (role === "admin") {
-      setEmail("admin@veylora.com");
-      setPassword("Admin@123");
-    } else {
-      setEmail("user@veylora.com");
-      setPassword("User@123");
-    }
-    setError(null);
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await authenticateWithCredentials(email, password);
   };
 
   return (
@@ -76,7 +69,7 @@ function LoginFormContent() {
         {/* Card */}
         <div className="luxury-card rounded-2xl p-8 sm:p-10 border border-borderGold/40 shadow-gold-glow">
           {/* Header */}
-          <div className="text-center mb-8">
+          <div className="text-center mb-6">
             <div className="w-12 h-12 rounded-full border border-gold-500/50 bg-gold-500/10 flex items-center justify-center mx-auto mb-4">
               <Lock className="w-6 h-6 text-gold-400" />
             </div>
@@ -84,31 +77,10 @@ function LoginFormContent() {
               Concierge <span className="gold-text-gradient">Sign In</span>
             </h1>
             <p className="text-xs text-neutral-400 mt-2">
-              Access your VIP test drive bookings and private sanctuary fleet privileges.
+              {requestedRole === "admin"
+                ? "Enter your administrative credentials below."
+                : "Access your VIP test drive bookings and private sanctuary fleet privileges."}
             </p>
-          </div>
-
-          {/* Quick Demo Credentials Autofill */}
-          <div className="mb-6 p-3 rounded-xl bg-surface border border-borderGold/30">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-gold-400 block mb-2 text-center">
-              Quick Test Credentials:
-            </span>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickFill("admin")}
-                className="py-1.5 px-2 rounded bg-surface-raised border border-gold-500/30 hover:border-gold-400 text-[11px] font-mono text-gold-300 transition-colors"
-              >
-                Auto-fill Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill("user")}
-                className="py-1.5 px-2 rounded bg-surface-raised border border-gold-500/30 hover:border-gold-400 text-[11px] font-mono text-neutral-300 transition-colors"
-              >
-                Auto-fill Client
-              </button>
-            </div>
           </div>
 
           {/* Error Banner */}

@@ -18,10 +18,10 @@ export async function GET(req: NextRequest) {
     }
 
     if (session.role === "admin") {
-      const all = getAllBookings();
+      const all = await getAllBookings();
       return NextResponse.json({ bookings: all, count: all.length, role: "admin" });
     } else {
-      const userBookings = getBookingsByUserId(session.id);
+      const userBookings = await getBookingsByUserId(session.id, session.email);
       return NextResponse.json({ bookings: userBookings, count: userBookings.length, role: "user" });
     }
   } catch (error) {
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   // Rate Limiting: Max 5 booking attempts per minute
   const rateCheck = checkRateLimit(rateLimitKey, 5, 60000);
   if (!rateCheck.success) {
-    logAuditEvent(
+    await logAuditEvent(
       req,
       { email: "anonymous", role: "guest" },
       "RATE_LIMIT_BLOCKED",
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     );
     return NextResponse.json(
       {
-        error: `Concierge limit reached: Maximum 5 reservations allowed per minute. Please wait ${rateCheck.resetInSeconds} seconds before submitting again.`,
+        error: `Concierge limit reached: Maximum reservations allowed per minute. Please wait ${rateCheck.resetInSeconds} seconds before submitting again.`,
         retryAfter: rateCheck.resetInSeconds,
       },
       {
@@ -58,14 +58,6 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const session = await getServerSession();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Authentication required to book a test drive. Please log in or create an account." },
-        { status: 401 }
-      );
-    }
-
     const body = await req.json();
 
     // Validate with Zod & Sanitize
@@ -82,10 +74,16 @@ export async function POST(req: NextRequest) {
 
     const data = parsed.data;
 
-    // Create booking
-    const booking = createBooking({
-      userId: session.id,
-      userEmail: session.email,
+    // Support both logged-in members and VIP guest test drives
+    const session = await getServerSession();
+    const userId = session?.id || `guest_${Date.now()}`;
+    const userEmail = session?.email || data.email;
+    const userRole = session?.role || "guest";
+
+    // Create booking in Neon Postgres
+    const booking = await createBooking({
+      userId,
+      userEmail,
       userName: data.fullName,
       userPhone: data.phone,
       vehicleId: data.vehicleId,
@@ -96,12 +94,15 @@ export async function POST(req: NextRequest) {
       specialRequests: data.specialRequests,
     });
 
-    // Record Audit Log in Database
-    logAuditEvent(
+    // Record Audit Log in Neon Postgres Database (Mask PII: license last 4 chars only)
+    const maskedLicense = data.driverLicenseNumber
+      ? `***${data.driverLicenseNumber.slice(-4)}`
+      : "REDACTED";
+    await logAuditEvent(
       req,
-      { email: session.email, role: session.role },
+      { email: userEmail, role: userRole },
       "BOOKING_CREATED",
-      `New test drive scheduled for ${data.vehicleName} on ${data.preferredDate} at ${data.preferredTime} by ${session.email} (License: ${data.driverLicenseNumber})`,
+      `New test drive scheduled for ${data.vehicleName} on ${data.preferredDate} at ${data.preferredTime} (License: ${maskedLicense})`,
       "SUCCESS"
     );
 

@@ -7,7 +7,7 @@ export async function POST(req: NextRequest) {
     const session = await getServerSession();
 
     if (session) {
-      logAuditEvent(
+      await logAuditEvent(
         req,
         { email: session.email, role: session.role },
         "LOGOUT",
