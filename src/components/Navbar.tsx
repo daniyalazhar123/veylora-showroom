@@ -105,8 +105,8 @@ export default function Navbar() {
           </button>
         </nav>
 
-        {/* User Auth Buttons / Status - Always Visible on All Screens */}
-        <div className="flex items-center gap-3 sm:gap-4">
+        {/* User Auth Buttons / Status - Hidden on Mobile (<768px) to prevent 375px crowding */}
+        <div className="hidden md:flex items-center gap-3 sm:gap-4">
           {user ? (
             <div className="flex items-center gap-2 sm:gap-3">
               {user.role === "admin" ? (

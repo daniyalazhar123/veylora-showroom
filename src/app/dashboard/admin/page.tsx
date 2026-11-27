@@ -54,6 +54,14 @@ export default function AdminDashboardPage() {
   // Edit Price State (vehicleId -> price input string)
   const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
   const [fleetBusyId, setFleetBusyId] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   const router = useRouter();
 
@@ -111,6 +119,7 @@ export default function AdminDashboardPage() {
     notes: string
   ) => {
     setActionProcessingId(bookingId);
+    setStatusMessage(null);
     try {
       const res = await fetch(`/api/bookings/${bookingId}`, {
         method: "PATCH",
@@ -122,13 +131,23 @@ export default function AdminDashboardPage() {
       });
 
       if (res.ok) {
+        setStatusMessage({
+          type: "success",
+          text: `Reservation ${bookingId} updated to ${newStatus}.`,
+        });
         await loadData();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to update booking status.");
+        setStatusMessage({
+          type: "error",
+          text: data.error || "Failed to update booking status.",
+        });
       }
     } catch {
-      alert("Network error updating booking.");
+      setStatusMessage({
+        type: "error",
+        text: "Network error updating booking.",
+      });
     } finally {
       setActionProcessingId(null);
     }
@@ -144,6 +163,7 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     if (!newVehicleName.trim() || !newVehiclePrice) return;
     setAddingVehicle(true);
+    setStatusMessage(null);
     try {
       const res = await fetch("/api/vehicles", {
         method: "POST",
@@ -164,12 +184,22 @@ export default function AdminDashboardPage() {
         setNewVehicleEngine("");
         setNewVehicleHp("");
         setNewVehicleImage("");
+        setStatusMessage({
+          type: "success",
+          text: `${data.vehicle?.name || "Vehicle"} added to Neon DB fleet.`,
+        });
         await loadData();
       } else {
-        alert(data.error || "Failed to add vehicle.");
+        setStatusMessage({
+          type: "error",
+          text: data.error || "Failed to add vehicle.",
+        });
       }
     } catch {
-      alert("Network error adding vehicle.");
+      setStatusMessage({
+        type: "error",
+        text: "Network error adding vehicle.",
+      });
     } finally {
       setAddingVehicle(false);
     }
@@ -178,10 +208,14 @@ export default function AdminDashboardPage() {
   const handleUpdatePrice = async (id: string) => {
     const newPrice = Number(priceEdits[id]);
     if (!newPrice || newPrice < 500) {
-      alert("Please enter a valid price ($500+).");
+      setStatusMessage({
+        type: "error",
+        text: "Please enter a valid price ($500+).",
+      });
       return;
     }
     setFleetBusyId(id);
+    setStatusMessage(null);
     try {
       const res = await fetch("/api/vehicles", {
         method: "PATCH",
@@ -190,32 +224,59 @@ export default function AdminDashboardPage() {
       });
       const data = await res.json();
       if (res.ok) {
+        setStatusMessage({
+          type: "success",
+          text: `Price for ${id} updated to $${newPrice.toLocaleString()} USD.`,
+        });
         await loadData();
       } else {
-        alert(data.error || "Failed to update price.");
+        setStatusMessage({
+          type: "error",
+          text: data.error || "Failed to update price.",
+        });
       }
     } catch {
-      alert("Network error updating price.");
+      setStatusMessage({
+        type: "error",
+        text: "Network error updating price.",
+      });
     } finally {
       setFleetBusyId(null);
     }
   };
 
-  const handleDeleteVehicle = async (id: string, name: string) => {
-    if (!confirm(`Delete "${name}" from the VEYLORA showroom fleet?`)) return;
+  const handleDeleteVehicle = (id: string, name: string) => {
+    setDeleteTarget({ id, name });
+  };
+
+  const confirmDeleteVehicle = async () => {
+    if (!deleteTarget) return;
+    const { id, name } = deleteTarget;
+    setDeleteTarget(null);
     setFleetBusyId(id);
+    setStatusMessage(null);
     try {
       const res = await fetch(`/api/vehicles?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
       if (res.ok) {
+        setStatusMessage({
+          type: "success",
+          text: `${name} removed from showroom fleet.`,
+        });
         await loadData();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to delete vehicle.");
+        setStatusMessage({
+          type: "error",
+          text: data.error || "Failed to delete vehicle.",
+        });
       }
     } catch {
-      alert("Network error deleting vehicle.");
+      setStatusMessage({
+        type: "error",
+        text: "Network error deleting vehicle.",
+      });
     } finally {
       setFleetBusyId(null);
     }
@@ -278,6 +339,58 @@ export default function AdminDashboardPage() {
             </button>
           </div>
         </div>
+
+        {/* Status Feedback Banner */}
+        {statusMessage && (
+          <div
+            className={`mb-6 p-4 rounded-xl border text-xs font-mono flex items-center justify-between ${
+              statusMessage.type === "success"
+                ? "bg-emerald-950/60 border-emerald-500/50 text-emerald-300"
+                : "bg-red-950/60 border-red-500/50 text-red-300"
+            }`}
+          >
+            <span>{statusMessage.text}</span>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              className="text-neutral-400 hover:text-white ml-4"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Custom Delete Vehicle Confirm Modal */}
+        {deleteTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+            <div className="w-full max-w-md rounded-2xl bg-[#0F1012] border border-[#D4AF37] p-6 space-y-4">
+              <h3 className="font-display text-xl font-bold text-white">
+                Confirm Fleet Removal
+              </h3>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Are you sure you want to remove{" "}
+                <span className="text-[#D4AF37] font-semibold">{deleteTarget.name}</span> from
+                the VEYLORA showroom fleet?
+              </p>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-neutral-700 text-neutral-300 hover:text-white text-xs font-mono uppercase"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDeleteVehicle}
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-mono font-bold uppercase"
+                >
+                  Confirm Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Stats Grid */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">

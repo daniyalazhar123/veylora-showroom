@@ -77,11 +77,8 @@ export default function TestDriveModal({
     setError(null);
     setLoading(true);
 
-    const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    let confirmedId = `VEYLORA-${Math.floor(1000 + Math.random() * 9000)}`;
-
     try {
-      // 0. Create Stripe Checkout Session first (Neon DB insert + WhatsApp happen in /api/webhook after payment)
+      // 1. Attempt Stripe Checkout Session first (Neon DB CONFIRMED insert + WhatsApp happen in /api/webhook after payment)
       try {
         const checkoutRes = await fetch("/api/create-checkout-session", {
           method: "POST",
@@ -91,7 +88,7 @@ export default function TestDriveModal({
             phone: phone.trim(),
             email: email.trim(),
             car_name: vehicle.name,
-            car_price: 462400,
+            car_price: vehicle.price || 462400,
             booking_date: preferredDate,
             time_slot: preferredTime,
             location: "Beverly Hills Showroom",
@@ -106,61 +103,39 @@ export default function TestDriveModal({
           }
         }
       } catch {
-        // Proceed with direct booking if Stripe key is not configured
+        // If Stripe checkout is unavailable, fall back strictly to PENDING reservation via /api/bookings
       }
 
-      // 1. Call FastAPI backend (Neon PostgreSQL)
-      try {
-        const fastApiRes = await fetch(`${API_BASE}/api/book-test-drive`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            full_name: fullName.trim(),
-            phone: phone.trim(),
-            email: email.trim(),
-            car_name: vehicle.name,
-            car_price: 462400,
-            booking_date: preferredDate,
-            time_slot: preferredTime,
-            location: "Beverly Hills Showroom",
-            has_license: true,
-          }),
-        });
+      // 2. If Stripe fails, create a PENDING reservation via /api/bookings or fail cleanly (never CONFIRMED without payment)
+      const bkgRes = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleId: vehicle.id,
+          vehicleName: vehicle.name,
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          preferredDate,
+          preferredTime,
+          driverLicenseNumber: driverLicenseNumber.trim(),
+          specialRequests: `${specialRequests.trim()} (PENDING PAYMENT)`.trim(),
+        }),
+      });
 
-        if (fastApiRes.ok) {
-          const fastApiData = await fastApiRes.json();
-          if (fastApiData.booking_id) {
-            confirmedId = fastApiData.booking_id;
-          }
-        }
-      } catch {
-        // FastAPI may be in another process; continue to Next.js API
+      const bkgData = await bkgRes.json();
+
+      if (!bkgRes.ok) {
+        const firstFieldErr = bkgData.details
+          ? (Object.values(bkgData.details).flat()[0] as string)
+          : null;
+        setError(firstFieldErr || bkgData.error || "Unable to process reservation. Please verify your details.");
+        setLoading(false);
+        return;
       }
 
-      // 2. Also synchronize with local Next.js bookings database
-      try {
-        await fetch("/api/bookings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            vehicleId: vehicle.id,
-            vehicleName: vehicle.name,
-            fullName: fullName.trim(),
-            email: email.trim(),
-            phone: phone.trim(),
-            preferredDate,
-            preferredTime,
-            driverLicenseNumber: driverLicenseNumber.trim(),
-            specialRequests: specialRequests.trim(),
-          }),
-        });
-      } catch {
-        // Handled silently
-      }
-
-      // 3. Immediately display full Confirmation UI
       setBookingConfirmation({
-        bookingId: confirmedId,
+        bookingId: bkgData.booking?.id || "PENDING-VERIFICATION",
         vehicleName: vehicle.name,
         fullName: fullName.trim(),
         phone: phone.trim(),
@@ -171,15 +146,7 @@ export default function TestDriveModal({
       setLoading(false);
       if (onSuccess) onSuccess();
     } catch {
-      // Fail-safe confirmation to ensure client receives their reservation reference
-      setBookingConfirmation({
-        bookingId: confirmedId,
-        vehicleName: vehicle.name,
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        date: preferredDate,
-        time: preferredTime,
-      });
+      setError("Reservation service unavailable. Please try again.");
       setLoading(false);
     }
   };

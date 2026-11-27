@@ -39,14 +39,25 @@ export default function UserDashboardPage() {
   const [modalVehicle, setModalVehicle] = useState<Vehicle | null>(null);
   const [exportingData, setExportingData] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [confirmCancelBookingId, setConfirmCancelBookingId] = useState<string | null>(null);
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
   const router = useRouter();
 
   const handleDownloadData = async () => {
     setExportingData(true);
+    setStatusMessage(null);
     try {
       const res = await fetch("/api/auth/account/export");
       if (!res.ok) {
-        alert("Failed to export personal data package.");
+        setStatusMessage({
+          type: "error",
+          text: "Failed to export personal data package.",
+        });
         return;
       }
       const blob = await res.blob();
@@ -58,37 +69,55 @@ export default function UserDashboardPage() {
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+      setStatusMessage({
+        type: "success",
+        text: "Personal data package exported successfully.",
+      });
     } catch {
-      alert("Error occurred while downloading data export.");
+      setStatusMessage({
+        type: "error",
+        text: "Error occurred while downloading data export.",
+      });
     } finally {
       setExportingData(false);
     }
   };
 
-  const handleDeleteAccount = async () => {
-    const confirmation = prompt(
-      "CONFIRM ACCOUNT ERASURE (GDPR Art. 17 / DPDP):\n\nType 'DELETE' below to permanently erase your VEYLORA membership, test drive records, and personal profile from our database."
-    );
+  const handleDeleteAccount = () => {
+    setDeleteConfirmInput("");
+    setShowDeleteAccountModal(true);
+  };
 
-    if (confirmation !== "DELETE") {
-      alert("Account deletion cancelled. Your records remain intact.");
+  const executeDeleteAccount = async () => {
+    if (deleteConfirmInput !== "DELETE") {
+      setStatusMessage({
+        type: "error",
+        text: "Please type DELETE exactly to confirm account erasure.",
+      });
       return;
     }
 
+    setShowDeleteAccountModal(false);
     setDeletingAccount(true);
+    setStatusMessage(null);
     try {
       const res = await fetch("/api/auth/account/delete", { method: "POST" });
       const data = await res.json();
 
       if (res.ok) {
-        alert("Your account and personal data have been completely deleted.");
         router.push("/");
         router.refresh();
       } else {
-        alert(data.error || "Failed to process account deletion.");
+        setStatusMessage({
+          type: "error",
+          text: data.error || "Failed to process account deletion.",
+        });
       }
     } catch {
-      alert("Network error during account deletion request.");
+      setStatusMessage({
+        type: "error",
+        text: "Network error during account deletion request.",
+      });
     } finally {
       setDeletingAccount(false);
     }
@@ -123,12 +152,16 @@ export default function UserDashboardPage() {
     fetchUserDataAndBookings();
   }, []);
 
-  const handleCancelBooking = async (bookingId: string) => {
-    if (!confirm("Are you sure you want to cancel this scheduled test drive reservation?")) {
-      return;
-    }
+  const handleCancelBooking = (bookingId: string) => {
+    setConfirmCancelBookingId(bookingId);
+  };
 
+  const executeCancelBooking = async () => {
+    if (!confirmCancelBookingId) return;
+    const bookingId = confirmCancelBookingId;
+    setConfirmCancelBookingId(null);
     setCancellingId(bookingId);
+    setStatusMessage(null);
     try {
       const res = await fetch(`/api/bookings/${bookingId}`, {
         method: "PATCH",
@@ -137,13 +170,23 @@ export default function UserDashboardPage() {
       });
 
       if (res.ok) {
+        setStatusMessage({
+          type: "success",
+          text: `Reservation ${bookingId} cancelled.`,
+        });
         await fetchUserDataAndBookings();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to cancel reservation.");
+        setStatusMessage({
+          type: "error",
+          text: data.error || "Failed to cancel reservation.",
+        });
       }
     } catch {
-      alert("Network error cancelling reservation.");
+      setStatusMessage({
+        type: "error",
+        text: "Network error cancelling reservation.",
+      });
     } finally {
       setCancellingId(null);
     }
@@ -244,6 +287,96 @@ export default function UserDashboardPage() {
             </button>
           </div>
         </div>
+
+        {/* Status Banner */}
+        {statusMessage && (
+          <div
+            className={`mb-6 p-4 rounded-xl border text-xs font-mono flex items-center justify-between ${
+              statusMessage.type === "success"
+                ? "bg-emerald-950/60 border-emerald-500/50 text-emerald-300"
+                : "bg-red-950/60 border-red-500/50 text-red-300"
+            }`}
+          >
+            <span>{statusMessage.text}</span>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              className="text-neutral-400 hover:text-white ml-4"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Custom Cancel Booking Modal */}
+        {confirmCancelBookingId && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+            <div className="w-full max-w-md rounded-2xl bg-[#0F1012] border border-[#D4AF37] p-6 space-y-4">
+              <h3 className="font-display text-xl font-bold text-white">
+                Cancel Test Drive Reservation
+              </h3>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Are you sure you want to cancel reservation{" "}
+                <span className="text-[#D4AF37] font-mono">{confirmCancelBookingId}</span>?
+              </p>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmCancelBookingId(null)}
+                  className="px-4 py-2 rounded-lg border border-neutral-700 text-neutral-300 hover:text-white text-xs font-mono uppercase"
+                >
+                  Keep Reservation
+                </button>
+                <button
+                  type="button"
+                  onClick={executeCancelBooking}
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-mono font-bold uppercase"
+                >
+                  Confirm Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Custom Delete Account Modal (GDPR Art. 17) */}
+        {showDeleteAccountModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+            <div className="w-full max-w-md rounded-2xl bg-[#0F1012] border border-[#D4AF37] p-6 space-y-4">
+              <h3 className="font-display text-xl font-bold text-white">
+                Confirm Account Erasure (GDPR Art. 17)
+              </h3>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Type <span className="text-red-400 font-mono font-bold">DELETE</span> below
+                to permanently erase your VEYLORA membership, test drive records, and personal
+                profile from our database.
+              </p>
+              <input
+                type="text"
+                value={deleteConfirmInput}
+                onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                placeholder="Type DELETE to confirm"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#080809] border border-[#D4AF37]/40 text-white text-xs font-mono focus:outline-none focus:border-[#D4AF37]"
+              />
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteAccountModal(false)}
+                  className="px-4 py-2 rounded-lg border border-neutral-700 text-neutral-300 hover:text-white text-xs font-mono uppercase"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={executeDeleteAccount}
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-mono font-bold uppercase"
+                >
+                  Erase Account
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Section: "Meri Test Drive" (Prompt Requirement 5) */}
         <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-borderGold/30 pb-4">
