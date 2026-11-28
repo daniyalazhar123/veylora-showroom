@@ -137,6 +137,10 @@ def init_db():
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_vehicles_knowledge_content_unique
                     ON vehicles_knowledge (content);
                 """)
+                cur.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_vehicles_knowledge_embedding_hnsw
+                    ON vehicles_knowledge USING hnsw (embedding vector_cosine_ops);
+                """)
 
                 # 4. Create vehicles_catalog table for verified pricing from Neon DB
                 logger.info("Creating vehicles_catalog table...")

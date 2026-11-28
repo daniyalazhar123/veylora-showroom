@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { createBooking, recordAuditLog } from "@/lib/db";
+import { sendBookingConfirmation } from "@/lib/email";
 
 async function dispatchWhatsAppAfterPayment(params: {
   to: string;
@@ -110,7 +111,19 @@ export async function POST(req: NextRequest) {
       status: "SUCCESS",
     });
 
-    // 2. Dispatch WhatsApp Cloud API notification ONLY after payment & Neon DB insert
+    // 2. Dispatch Branded Resend Email Confirmation ONLY after payment & Neon DB insert
+    try {
+      await sendBookingConfirmation(
+        email,
+        fullName,
+        carName,
+        `${bookingDate} at ${timeSlot}`
+      );
+    } catch (emailErr) {
+      console.error("Post-payment Resend email error:", emailErr);
+    }
+
+    // 3. Dispatch WhatsApp Cloud API notification ONLY after payment & Neon DB insert
     try {
       await dispatchWhatsAppAfterPayment({
         to: phone,
